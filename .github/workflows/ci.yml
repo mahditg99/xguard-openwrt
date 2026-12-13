@@ -21,8 +21,10 @@ jobs:
 
       - name: Web UI JavaScript syntax
         run: |
-          sed -n '/^<script>/,/^<\/script>/p' files/www/xguard/index.html | sed '1d;$d' > /tmp/ui.js
-          node --check /tmp/ui.js
+          # every inline <script> of the page (the head one sets language/theme before the first paint)
+          node -e "const s = require('fs').readFileSync('files/www/xguard/index.html', 'utf8'); let n = 0;
+            for (const [, c] of s.matchAll(/<script>([\s\S]*?)<\/script>/g)) { new Function(c); n++; }
+            if (n < 2) throw new Error('expected 2 scripts, found ' + n); console.log(n + ' scripts ok');"
 
       - name: JSON files
         run: |

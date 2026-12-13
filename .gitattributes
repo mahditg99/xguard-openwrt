@@ -6,3 +6,4 @@ files/** text eol=lf
 *.bin binary
 *.gz binary
 *.tar binary
+*.woff2 binary -eol

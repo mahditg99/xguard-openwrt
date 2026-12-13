@@ -19,7 +19,7 @@ return view.extend({
 			E('iframe', {
 				'src': url,
 				'title': 'xguard',
-				'style': 'width:100%;height:calc(100vh - 14rem);min-height:640px;border:1px solid var(--border-color-medium, #ccc);border-radius:4px;background:#fff'
+				'style': 'width:100%;height:calc(100vh - 14rem);min-height:640px;border:1px solid var(--border-color-medium, #ccc);border-radius:4px;background:transparent'
 			})
 		]);
 	}

@@ -21,8 +21,8 @@ xguard is shell + ucode + HTML only, so **one** package serves every router and 
    `git update-index --chmod=+x tools/*.sh tools/mirror/*.sh tests/*.sh files/usr/sbin/* files/usr/libexec/xguard/fetch files/etc/init.d/xguard files/etc/uci-defaults/90-xguard`
 2. Tag and push:
    ```sh
-   git tag v2.0.1
-   git push origin v2.0.1
+   git tag v3.0.0
+   git push origin v3.0.0
    ```
 3. The **release** workflow builds and publishes:
    | Asset | |
@@ -30,7 +30,7 @@ xguard is shell + ucode + HTML only, so **one** package serves every router and 
    | `xguard_<ver>-1_all.ipk` | OpenWrt 22.03 / 23.05 / 24.10 (opkg) |
    | `xguard-<ver>-r1.apk` | OpenWrt 25.12+ (apk; unsigned → `apk add --allow-untrusted`) |
    | `install.sh` | the installer, with this repository and tag filled in |
-   | `xray-<arch>.gz`, `.sha256`, `xray.version` | official Xray-core for every CPU, separate from the ~80 KB package (mips32le, mips32, mips64(le), arm64-v8a, arm32-v7a/v6/v5, 64, 32, riscv64, loong64) — for mirrors and `push-xray` |
+   | `xray-<arch>.gz`, `.sha256`, `xray.version` | official Xray-core for every CPU, separate from the ~130 KB package (mips32le, mips32, mips64(le), arm64-v8a, arm32-v7a/v6/v5, 64, 32, riscv64, loong64) — for mirrors and `push-xray` |
    | `SHA256SUMS` | |
 
    Tags starting with `v0.` or containing `-rc` are marked *pre-release*. *Actions → release → Run workflow* rebuilds without a tag (inputs `tag`, `xray`).
@@ -38,9 +38,9 @@ xguard is shell + ucode + HTML only, so **one** package serves every router and 
 ## Building locally
 
 ```sh
-tools/build-ipk.sh v2.0.1 release        # bash, GNU tar, gzip
-tools/build-apk.sh v2.0.1 release        # needs apk-tools 3 ("apk mkpkg"), else runs it in an alpine:3.23 container (docker)
-tools/build-release.sh v2.0.1 owner/repo # everything above + install.sh + xray files (XRAY=0 skips those)
+tools/build-ipk.sh v3.0.0 release        # bash, GNU tar, gzip
+tools/build-apk.sh v3.0.0 release        # needs apk-tools 3 ("apk mkpkg"), else runs it in an alpine:3.23 container (docker)
+tools/build-release.sh v3.0.0 owner/repo # everything above + install.sh + xray files (XRAY=0 skips those)
 ```
 Works on Linux and under Git Bash on Windows (with Docker Desktop for the apk). OpenWrt's own `apk` binary is built without `mkpkg`; Alpine's apk-tools 3 has it.
 

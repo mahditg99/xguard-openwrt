@@ -20,7 +20,7 @@
 #   package-file                 a local xguard_*.ipk / xguard-*.apk (default: next to this script, else download)
 #
 # Offline: put install.sh, the package and xray-<arch>.gz (+ .sha256) of your router's CPU into one directory on the
-# router; that xray is then installed instead of downloading one. The package is small (~80 KB); xray is the big part
+# router; that xray is then installed instead of downloading one. The package is small (~130 KB); xray is the big part
 # (10-13 MB) and is the only file that depends on the CPU.
 
 REPO='@REPO@'

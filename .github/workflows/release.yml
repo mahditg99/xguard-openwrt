@@ -1,13 +1,13 @@
 name: release
 
-# Push a tag like v2.0.1 -> builds the packages (ipk + apk), install.sh and the xray-<arch>.gz files, publishes a GitHub Release.
+# Push a tag like v3.0.0 -> builds the packages (ipk + apk), install.sh and the xray-<arch>.gz files, publishes a GitHub Release.
 on:
   push:
     tags: [ 'v*' ]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build (must follow v*, e.g. v2.0.1)'
+        description: 'Release tag to build (must follow v*, e.g. v3.0.0)'
         required: true
       xray:
         description: 'Xray-core version for the xray-<arch>.gz files'

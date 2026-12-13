@@ -8,7 +8,7 @@ xguard is a lightweight alternative to passwall. It turns an OpenWrt router into
 
 It is a **package** for an existing OpenWrt installation (22.03 or newer, any model, any CPU), not a firmware: installing it pulls in its dependencies from your router's own package feeds and downloads the right xray-core build for the router's CPU.
 
-> **Status: 2.0.** Verified on real hardware: **Xiaomi AX3000T** (OpenWrt 24.10, aarch64, 256 MB) — installed with `install.sh` (dependencies and xray from the feeds), tunnel, xray in RAM / on flash / system binary, per-user blocking and the kill-switch with live clients; **Xiaomi 4A Gigabit** (24.10, mipsel, 128 MB) with 1.x. The packages install on OpenWrt 22.03, 23.05, 24.10 and 25.12 (tested in OpenWrt's rootfs images), where all automated test suites pass as well. Please report results from other models.
+> **Status: 3.0.** Verified on real hardware: **Xiaomi AX3000T** (OpenWrt 24.10, aarch64, 256 MB) — installed with `install.sh` (dependencies and xray from the feeds), tunnel, xray in RAM / on flash / system binary, per-user blocking and the kill-switch with live clients; **Xiaomi 4A Gigabit** (24.10, mipsel, 128 MB) with 1.x. The packages install on OpenWrt 22.03, 23.05, 24.10 and 25.12 (tested in OpenWrt's rootfs images), where all automated test suites pass as well. Please report results from other models.
 
 ## Features
 
@@ -24,7 +24,7 @@ It is a **package** for an existing OpenWrt installation (22.03 or newer, any mo
 - **Per-user speed limits**, **usage report per client and site**, **daily quotas** with two allowances (whitelist / VPN) that survive reboots.
 - **No DNS leaks**: dnsmasq resolves only through the tunnel.
 - **Small-router friendly**: memory limits sized from the router's RAM, zram on 128 MB boards, RSS watchdog, no geoip/geosite files.
-- **Web UI** (Persian, RTL) at `http://<router>/xguard/` (also under LuCI *Services*), and a CLI (`xguardctl`).
+- **Web UI** in Persian and English (right-to-left / left-to-right, light and dark theme) at `http://<router>/xguard/` (also under LuCI *Services*), and a CLI (`xguardctl`).
 
 ## Quick start
 
@@ -34,9 +34,9 @@ On the router (OpenWrt 22.03+, online), as root:
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh                    # options: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
-If GitHub is blocked on your router's network, download `install.sh`, the package for your OpenWrt (~80 KB, the same for every CPU) and `xray-<arch>.gz` + `.sha256` for your CPU (`xray-arm64-v8a` for the AX3000T, `xray-mips32le` for MT7621 routers like the 4A Gigabit; 10–13 MB) from the [latest release](../../releases/latest) on a PC, copy them into one directory on the router (`scp -O`) and run `sh install.sh` there. On a small-flash router add `--keep-dnsmasq`; the SSH client (5 MB) is only installed with `--with-ssh`.
+If GitHub is blocked on your router's network, download `install.sh`, the package for your OpenWrt (~130 KB, the same for every CPU) and `xray-<arch>.gz` + `.sha256` for your CPU (`xray-arm64-v8a` for the AX3000T, `xray-mips32le` for MT7621 routers like the 4A Gigabit; 10–13 MB) from the [latest release](../../releases/latest) on a PC, copy them into one directory on the router (`scp -O`) and run `sh install.sh` there. On a small-flash router add `--keep-dnsmasq`; the SSH client (5 MB) is only installed with `--with-ssh`.
 
-Then open `http://<router>/xguard/` → **Nodes**: paste a link → **Network**: choose what uses the VPN → switch **Enabled** on.
+Then open `http://<router>/xguard/` → **Nodes**: paste a link → **Network**: choose what uses the VPN → switch **Enable** on.
 
 Details: **[docs/INSTALL.md](docs/INSTALL.md)** · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Building & releases](docs/BUILD.md)
 

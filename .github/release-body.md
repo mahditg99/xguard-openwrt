@@ -3,7 +3,7 @@
 > Verified on a real **Xiaomi AX3000T** (OpenWrt 24.10, aarch64) and in OpenWrt 22.03 / 23.05 / 24.10 / 25.12 rootfs images (packages install with their dependencies; all test suites pass). Keep a backup of your settings. / روی **Xiaomi AX3000T** واقعی (OpenWrt 24.10) و در ایمیج‌های OpenWrt 22.03 / 23.05 / 24.10 / 25.12 آزموده شده. از تنظیمات پشتیبان بگیرید.
 
 ### What to download / چه چیزی بگیرم
-The package is **small (~80 KB) and the same for every CPU**. Only xray is per CPU (10–13 MB) and it is a **separate file** — on a router with little flash it is kept in RAM (`/tmp`), not on flash. / بسته **کم‌حجم (حدود ۸۰ کیلوبایت) و برای همهٔ CPUها یکی** است. فقط xray مخصوص هر CPU است (۱۰ تا ۱۳ مگابایت) و **فایل جداست** — روی روتر با فلش کم در RAM (`/tmp`) نگه داشته می‌شود، نه روی فلش.
+The package is **small (~130 KB) and the same for every CPU**. Only xray is per CPU (10–13 MB) and it is a **separate file** — on a router with little flash it is kept in RAM (`/tmp`), not on flash. / بسته **کم‌حجم (حدود ۱۳۰ کیلوبایت) و برای همهٔ CPUها یکی** است. فقط xray مخصوص هر CPU است (۱۰ تا ۱۳ مگابایت) و **فایل جداست** — روی روتر با فلش کم در RAM (`/tmp`) نگه داشته می‌شود، نه روی فلش.
 
 | OpenWrt | Package manager | Package file |
 |---|---|---|

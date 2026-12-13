@@ -3,7 +3,7 @@
 # The package is unsigned: install it with  apk add --allow-untrusted ./xguard-*.apk  (install.sh does that).
 # apk installs every dependency from the router's package feeds.
 #
-#   tools/build-apk.sh <tag> [outdir]        e.g.  tools/build-apk.sh v2.0.1 release
+#   tools/build-apk.sh <tag> [outdir]        e.g.  tools/build-apk.sh v3.0.0 release
 #
 # Needs `apk mkpkg` (apk-tools >= 3.0). OpenWrt's own apk binary is built without it, so when the local apk cannot
 # do it this runs it in an Alpine container (docker).
@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 . "$HERE/pkg-meta.sh"
 
-# v2.0.1 -> 2.0.1-r1 ; v2.0.1-rc1 -> 2.0.1_rc1-r1 (apk version syntax; _rc sorts before the release)
+# v3.0.0 -> 3.0.0-r1 ; v3.0.0-rc1 -> 3.0.0_rc1-r1 (apk version syntax; _rc sorts before the release)
 VER="${TAG#v}"
 VER="${VER/-rc/_rc}"
 APKVER="${VER}-r1"

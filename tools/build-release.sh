@@ -5,11 +5,11 @@
 #   xguard-<ver>-r1.apk        OpenWrt 25.12 and later (apk)
 #   install.sh                 runs on the router: picks the right package, installs dependencies, fetches xray
 #   xray-<arch>.gz (+.sha256)  official Xray-core per CPU (10-13 MB each), separate on purpose: the package itself is
-#                              ~80 KB and the same for every CPU. For mirrors, tools/push-xray.ps1 and offline installs.
+#                              ~130 KB and the same for every CPU. For mirrors, tools/push-xray.ps1 and offline installs.
 #                              (XRAY=0 skips them)
 #
-#   tools/build-release.sh <tag> [owner/repo]        e.g.  tools/build-release.sh v2.0.1 me/xguard-openwrt
-#   XRAY_VERSION=v26.11.9 tools/build-release.sh v2.0.1
+#   tools/build-release.sh <tag> [owner/repo]        e.g.  tools/build-release.sh v3.0.0 me/xguard-openwrt
+#   XRAY_VERSION=v26.11.9 tools/build-release.sh v3.0.0
 set -eu
 
 TAG="${1:?usage: build-release.sh <tag> [owner/repo]}"

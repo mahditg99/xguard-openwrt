@@ -1,5 +1,23 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.0.0 — new web UI in Persian and English / صفحهٔ وب جدید، فارسی و انگلیسی
+
+Includes 2.0.1 below (2.0.1 was never released on its own). / شامل 2.0.1 پایین هم هست (2.0.1 جداگانه منتشر نشد).
+
+**EN**
+- **Two languages:** the web UI is in Persian and English; the `FA / EN` button switches it (also on the login screen) and the page turns right-to-left or left-to-right with it. Dates follow the language (Solar Hijri / Gregorian). The choice is remembered in the browser; Persian stays the default.
+- **New look:** sidebar navigation with icons (a bottom bar on phones), light and dark theme (follows the system until you pick one), grouped status panels, clearer tables, buttons and messages.
+- **The Status tab draws the route traffic takes:** devices → kill-switch → xray → node. Green and moving when the tunnel is up; when it is down the line breaks after the kill-switch, which shows that the direct route stays closed. The node in use is marked in the Nodes list.
+- **Vazirmatn font** shipped with the page (46 KB, Persian + Latin subset, SIL OFL), no CDN: the page works without internet.
+- The package grows from ~75 KB to ~130 KB (installed: ~225 KB to ~300 KB).
+
+**FA**
+- **دو زبانه:** صفحهٔ وب فارسی و انگلیسی است؛ دکمهٔ `FA / EN` (در صفحهٔ ورود هم) زبان را عوض می‌کند و جهت صفحه هم همراهش راست‌به‌چپ یا چپ‌به‌راست می‌شود. تاریخ هم با زبان عوض می‌شود (شمسی / میلادی). انتخاب در مرورگر می‌ماند؛ پیش‌فرض فارسی است.
+- **ظاهر جدید:** منوی کناری با آیکون (در موبایل نوار پایین صفحه)، حالت روشن و تاریک (تا وقتی انتخاب نکنید از تنظیم سیستم پیروی می‌کند)، پنل‌های وضعیت گروه‌بندی‌شده، جدول‌ها، دکمه‌ها و پیام‌های خواناتر.
+- **تب وضعیت مسیر ترافیک را نشان می‌دهد:** دستگاه‌ها ← kill-switch ← xray ← نود. وقتی تونل وصل است سبز و در حرکت است؛ وقتی قطع است خط بعد از kill-switch قطع می‌شود، یعنی راه مستقیم بسته مانده. نود در حال استفاده در لیست نودها علامت دارد.
+- **فونت وزیرمتن** همراه صفحه (۴۶ کیلوبایت، فقط حروف فارسی و لاتین، مجوز SIL OFL)، بدون CDN: صفحه بدون اینترنت هم کار می‌کند.
+- حجم بسته از حدود ۷۵ به حدود ۱۳۰ کیلوبایت می‌رسد (پس از نصب: از حدود ۲۲۵ به حدود ۳۰۰ کیلوبایت).
+
 ## 2.0.1 — light install: small package, xray as a separate download / نصب کم‌حجم: بستهٔ کوچک، xray دانلود جدا
 
 **EN**
