@@ -1,5 +1,17 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.0.1 — the router's own traffic through the VPN / ترافیک خود روتر از VPN
+
+**EN**
+- **`router_mode`:** `option router_mode 'vpn'` (Network tab, card *Router's own traffic*) sends the router's own traffic (opkg, NTP, wget, ...) through xray like a VPN device. TCP is redirected in the nat output hook; UDP is marked in a route-type output chain and picked up by TPROXY on `lo`. It fails closed while xray is down. Default `direct` = unchanged behaviour.
+- xray's own sockets now carry `SO_MARK 0xff`, which the new rules skip, so xray never loops into itself. Not proxied: loopback/LAN destinations, the bypass list. SSH nodes need an IP address as `host` in this mode.
+- Verified on a real router (OpenWrt 24.10, mipsel): public IP from the router is the VPN exit, large HTTPS downloads work, the conntrack entry shows the redirect.
+
+**FA**
+- **`router_mode`:** با `option router_mode 'vpn'` (تب شبکه، کارت *ترافیک خود روتر*) ترافیک خود روتر (opkg، NTP، wget، ...) مثل یک دستگاه VPN از xray می‌گذرد. TCP در hook خروجی nat هدایت می‌شود؛ UDP در یک زنجیرهٔ route علامت می‌خورد و TPROXY روی `lo` آن را می‌گیرد. تا وقتی xray خاموش است، اینترنت روتر هم بسته است (fail-closed). پیش‌فرض `direct` یعنی رفتار قبلی.
+- سوکت‌های خود xray حالا `SO_MARK 0xff` دارند و قانون‌های جدید آن‌ها را رد می‌کنند، پس xray به خودش برنمی‌گردد. هدایت نمی‌شوند: مقصد loopback/LAN و لیست bypass. در این حالت `host` نود SSH باید IP باشد.
+- روی روتر واقعی (OpenWrt 24.10، mipsel) تأیید شد: IP عمومی روتر همان خروجی VPN است، دانلود بزرگ HTTPS کار می‌کند و conntrack هدایت را نشان می‌دهد.
+
 ## 3.0.0 — new web UI in Persian and English / صفحهٔ وب جدید، فارسی و انگلیسی
 
 Includes 2.0.1 below (2.0.1 was never released on its own). / شامل 2.0.1 پایین هم هست (2.0.1 جداگانه منتشر نشد).

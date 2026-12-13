@@ -16,7 +16,7 @@ function cur() {
 }
 const MAIN_KEYS = [
 	'enabled', 'node', 'log_level', 'dns_remote', 'probe_url', 'probe_interval', 'fail_threshold',
-	'mem_limit', 'rss_kill', 'sniffing', 'block_quic', 'dns_bypass', 'default_mode',
+	'mem_limit', 'rss_kill', 'sniffing', 'block_quic', 'dns_bypass', 'default_mode', 'router_mode',
 	'accounting', 'reset_time', 'tz_offset', 'acct_days',
 	'def_wl_mb', 'def_wl_kbps', 'def_vpn_mb', 'def_vpn_kbps', 'xray_storage', 'xray_path'
 ];

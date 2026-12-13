@@ -8,6 +8,9 @@ config main 'main'
 	# global policy for every client:  direct = nobody is proxied unless chosen (vpn interfaces/devices)
 	#                                  vpn    = everybody is proxied unless exempted (direct interfaces/devices)
 	option default_mode 'direct'
+	# the router's own traffic (opkg, NTP, wget, ...):  direct = not proxied (default)
+	#                                                    vpn    = goes through xray like a VPN device (fails closed while xray is down)
+	option router_mode 'direct'
 	# preferred node (section name). Failover walks the other enabled nodes in order.
 	option node ''
 	option log_level 'warning'
