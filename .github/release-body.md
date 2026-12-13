@@ -2,6 +2,14 @@
 
 > Verified on a real **Xiaomi AX3000T** (OpenWrt 24.10, aarch64) and in OpenWrt 22.03 / 23.05 / 24.10 / 25.12 rootfs images (packages install with their dependencies; all test suites pass). Keep a backup of your settings. / روی **Xiaomi AX3000T** واقعی (OpenWrt 24.10) و در ایمیج‌های OpenWrt 22.03 / 23.05 / 24.10 / 25.12 آزموده شده. از تنظیمات پشتیبان بگیرید.
 
+### What's new in 3.0 / تغییرات این نسخه
+- **Web UI in Persian and English:** a `FA / EN` switch (also on the login screen); the page turns right-to-left or left-to-right and dates follow the language. Persian stays the default. / **صفحهٔ وب فارسی و انگلیسی:** دکمهٔ `FA / EN` (در صفحهٔ ورود هم)؛ جهت صفحه و تاریخ‌ها با زبان عوض می‌شوند. پیش‌فرض فارسی است.
+- **New look:** sidebar (bottom bar on phones), light and dark theme, and a Status tab that draws the route traffic takes (devices → kill-switch → xray → node), so you see at a glance that the direct route stays closed when the tunnel drops. The Vazirmatn font is bundled (no CDN, works offline). / **ظاهر جدید:** منوی کناری (در موبایل نوار پایین)، حالت روشن و تاریک، و تب وضعیت که مسیر ترافیک را نشان می‌دهد (دستگاه‌ها ← kill-switch ← xray ← نود)، پس پیداست که با قطع تونل راه مستقیم بسته می‌ماند. فونت وزیرمتن همراه صفحه است (بدون CDN، بدون اینترنت هم کار می‌کند).
+- **Light install (from 2.0.1):** the package is ~130 KB and the same for every CPU; xray is a separate per-CPU file and lives in RAM by default; the SSH client is optional (`install.sh --with-ssh`). The per-CPU bundles of 2.0.0 are gone. / **نصب سبک (از 2.0.1):** بسته حدود ۱۳۰ کیلوبایت و برای همهٔ CPUها یکی است؛ xray فایل جدای هر CPU است و به‌طور پیش‌فرض در RAM می‌ماند؛ کلاینت SSH اختیاری است (`install.sh --with-ssh`). بسته‌های سنگین هر CPU در 2.0.0 حذف شدند.
+- **Upgrading from 2.x:** installing just the new package keeps your settings (`opkg install xguard_@IPKVER@-1_all.ipk`); opkg then removes the SSH client if nothing else needs it — reinstall it with `install.sh --with-ssh` if you use SSH-tunnel nodes. / **ارتقا از 2.x:** نصب فقط بستهٔ جدید تنظیمات را نگه می‌دارد؛ opkg کلاینت SSH را اگر چیز دیگری لازمش نداشته باشد حذف می‌کند — اگر نود SSH دارید با `install.sh --with-ssh` دوباره نصبش کنید.
+
+Full list / فهرست کامل: [CHANGELOG.md](https://github.com/OWNER/REPO/blob/@TAG@/CHANGELOG.md)
+
 ### What to download / چه چیزی بگیرم
 The package is **small (~130 KB) and the same for every CPU**. Only xray is per CPU (10–13 MB) and it is a **separate file** — on a router with little flash it is kept in RAM (`/tmp`), not on flash. / بسته **کم‌حجم (حدود ۱۳۰ کیلوبایت) و برای همهٔ CPUها یکی** است. فقط xray مخصوص هر CPU است (۱۰ تا ۱۳ مگابایت) و **فایل جداست** — روی روتر با فلش کم در RAM (`/tmp`) نگه داشته می‌شود، نه روی فلش.
 
