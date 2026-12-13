@@ -1,20 +1,16 @@
 name: release
 
-# Push a tag like v0.1.0 -> this builds the OpenWrt image + xray.gz and publishes a GitHub Release.
+# Push a tag like v2.0.0 -> builds the packages (ipk + apk), install.sh and per-CPU xray files, publishes a GitHub Release.
 on:
   push:
     tags: [ 'v*' ]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build (must follow v*, e.g. v0.1.1)'
+        description: 'Release tag to build (must follow v*, e.g. v2.0.1)'
         required: true
-      openwrt:
-        description: 'OpenWrt version'
-        required: false
-        default: '24.10.8'
       xray:
-        description: 'Xray-core version'
+        description: 'Xray-core version for the xray-<arch>.gz files'
         required: false
         default: 'v26.11.9'
 
@@ -22,7 +18,6 @@ permissions:
   contents: write
 
 env:
-  OPENWRT_VERSION: ${{ inputs.openwrt || '24.10.8' }}
   XRAY_VERSION: ${{ inputs.xray || 'v26.11.9' }}
   TAG: ${{ inputs.tag || github.ref_name }}
 
@@ -32,18 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: ImageBuilder prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends make zstd rsync xz-utils file wget gawk perl patch bzip2 python3 unzip curl
-
-      - name: Build image and xray.gz
-        run: bash tools/build-release.sh "$TAG" "$OPENWRT_VERSION"
+      - name: Build packages, installer and xray files
+        run: bash tools/build-release.sh "$TAG" "$GITHUB_REPOSITORY"
 
       - name: Release notes
         run: |
-          PKGVER="${TAG#v}"; PKGVER="${PKGVER/-rc/~rc}"      # same rule as tools/build-ipk.sh
-          sed -e "s/@TAG@/$TAG/g" -e "s/@VER@/$PKGVER/g" -e "s/@OPENWRT@/$OPENWRT_VERSION/g" -e "s/@XRAY@/$XRAY_VERSION/g" \
+          IPKVER="${TAG#v}"; IPKVER="${IPKVER/-rc/~rc}"      # same rules as tools/build-ipk.sh / build-apk.sh
+          APKVER="${TAG#v}"; APKVER="${APKVER/-rc/_rc}"
+          sed -e "s/@TAG@/$TAG/g" -e "s/@IPKVER@/$IPKVER/g" -e "s/@APKVER@/$APKVER/g" -e "s/@XRAY@/$XRAY_VERSION/g" \
               -e "s|OWNER/REPO|$GITHUB_REPOSITORY|g" \
               .github/release-body.md > release/NOTES.md
           { echo; echo '### SHA-256'; echo '```'; cat release/SHA256SUMS; echo '```'; } >> release/NOTES.md
@@ -54,12 +45,10 @@ jobs:
           tag_name: ${{ env.TAG }}
           name: xguard ${{ env.TAG }}
           body_path: release/NOTES.md
-          # 0.x releases are pre-releases until they have been verified on real devices
-          prerelease: ${{ startsWith(env.TAG, 'v0.') }}
+          prerelease: ${{ startsWith(env.TAG, 'v0.') || contains(env.TAG, '-rc') }}
           files: |
-            release/xguard-*
-            release/xguard_*
-            release/xray.gz
-            release/xray.gz.sha256
+            release/xguard*
+            release/install.sh
+            release/xray-*
             release/xray.version
             release/SHA256SUMS

@@ -14,7 +14,7 @@ jobs:
       - name: Shell syntax (POSIX sh for the router, bash for tools)
         run: |
           for f in files/usr/sbin/xguardd files/usr/sbin/xguardctl files/usr/sbin/xguardacct files/usr/libexec/xguard/fetch\
-                   files/etc/init.d/xguard files/etc/uci-defaults/90-xguard tests/sim-supervisor.sh tests/test-acct.sh tools/mirror/*.sh; do
+                   files/etc/init.d/xguard files/etc/uci-defaults/90-xguard tests/*.sh tools/install.sh tools/mirror/*.sh; do
             echo "sh -n $f"; sh -n "$f"
           done
           for f in tools/*.sh; do echo "bash -n $f"; bash -n "$f"; done
@@ -25,7 +25,9 @@ jobs:
           node --check /tmp/ui.js
 
       - name: JSON files
-        run: python3 -m json.tool files/usr/share/rpcd/acl.d/xguard.json > /dev/null
+        run: |
+          python3 -m json.tool files/usr/share/rpcd/acl.d/xguard.json > /dev/null
+          python3 -m json.tool files/usr/share/luci/menu.d/luci-app-xguard.json > /dev/null
 
       - name: Release scripts do not contain secrets or backups
         run: |
@@ -33,3 +35,35 @@ jobs:
             echo "router backups / archives must not be committed" >&2
             exit 1
           fi
+
+  # the real generators, supervisor and accounting, on every supported OpenWrt release (x86-64 rootfs images)
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        openwrt: [ '22.03.7', '23.05.5', '24.10.4', '25.12.0' ]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test suites on OpenWrt ${{ matrix.openwrt }}
+        run: |
+          docker run --rm -v "$PWD:/x:ro" openwrt/rootfs:x86-64-${{ matrix.openwrt }} sh -c '
+            mkdir -p /var/lock /tmp/xgsim/lib /tmp/xgacct/lib /tmp/xgfeat/lib
+            for d in xgsim xgacct xgfeat; do cp /x/files/usr/lib/xguard/* /tmp/$d/lib/; done
+            cp /x/files/usr/sbin/xguardd /tmp/xgsim/lib/
+            rc=0
+            sh /x/tests/test-features.sh || rc=1
+            sh /x/tests/test-acct.sh     || rc=1
+            sh /x/tests/sim-supervisor.sh | tee /tmp/sim.out
+            grep -q "RESULT: .* 0 failed" /tmp/sim.out || rc=1
+            exit $rc'
+
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ipk and apk
+        run: |
+          bash tools/build-ipk.sh v0.0.0 release
+          bash tools/build-apk.sh v0.0.0 release
+          ls -l release

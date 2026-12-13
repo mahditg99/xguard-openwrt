@@ -138,12 +138,15 @@ check "clock fixed from the HTTP Date header"       grep -q "date -u -s 2026-11-
 
 echo "== dead tunnel -> failover (kill-switch stays: no nft delete)"
 echo "$DEAD" > $RUN/fake_vars
-sleep 9
+# wait for the switch itself (a fixed sleep is racy: on a fast box n_b is declared dead too and it flips back)
+i=0; while [ $i -lt 20 ] && ! grep -q 'switching to n_b' $RUN/xguardd.log; do sleep 1; i=$((i+1)); done
+while [ $i -lt 25 ] && [ "$(state node)" != n_b ]; do sleep 1; i=$((i+1)); done
+echo "$ALIVE" > $RUN/fake_vars
 check "switched to next node n_b"                   [ "$(state node)" = n_b ]
+i=0; while [ $i -lt 6 ] && [ "$(state restarts)" -lt 2 ]; do sleep 1; i=$((i+1)); done
 check "config.json now for n_b (reality)"           grep -q reality $RUN/config.json
 check "xray restarted (restarts>=2)"                [ "$(state restarts)" -ge 2 ]
 check "ruleset was never deleted during failover"   sh -c "! grep -q '^nft delete' $SIM/calls.log"
-echo "$ALIVE" > $RUN/fake_vars
 sleep 3
 check "running again on n_b"                        [ "$(state status)" = running ]
 

@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """Tiny read-only HTTPS file server for the router's xray mirror (no third-party modules).
 
-Serves ONLY /xray.gz, /xray.gz.sha256 and /xray.version from the directory next to the
+Serves ONLY the xray files (/xray-<arch>.gz, /xray-<arch>.gz.sha256, the older /xray.gz and
+/xray.gz.sha256, and /xray.version) from the directory next to the
 certificate (default /srv/xguard/pub). The router pins this server's certificate, so a
 self-signed one is fine.
 
   serve_https.py <port> <pubdir> <cert.pem> <key.pem>
 """
 import http.server
+import re
 import os
 import socket
 import ssl
 import sys
 
 port, pubdir, cert, key = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
-ALLOWED = {"/xray.gz", "/xray.gz.sha256", "/xray.version"}
+ALLOWED = re.compile(r"^/(xray(-[a-z0-9-]{1,20})?\.gz(\.sha256)?|xray\.version)$")
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -28,13 +30,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*a, directory=pubdir, **k)
 
     def do_GET(self):
-        if self.path.split("?")[0] not in ALLOWED:
+        if not ALLOWED.match(self.path.split("?")[0]):
             self.send_error(404)
             return
         super().do_GET()
 
     def do_HEAD(self):
-        if self.path.split("?")[0] not in ALLOWED:
+        if not ALLOWED.match(self.path.split("?")[0]):
             self.send_error(404)
             return
         super().do_HEAD()

@@ -23,8 +23,8 @@ nft delete table inet xguard # فقط بخش فایروال
 
 | `status` | معنی / کار لازم |
 |---|---|
-| `need-xray` | xray در RAM نیست و `source` هم نیست ← [push کنید](INSTALL.fa.md) یا منبع بدهید. |
-| `fetching-xray` | در حال دانلود. اگر تمام نمی‌شود: `xguardctl logs`، آدرس، وجود `xray.gz.sha256` کنار فایل، ساعت روتر و `bootstrap_dns` را ببینید. |
+| `need-xray` | باینری xray نیست و `source` هم نیست، یا `xray_storage system` است و در `xray_path` باینری نیست ← [رساندن xray به روتر](INSTALL.fa.md). |
+| `fetching-xray` | در حال دانلود. اگر تمام نمی‌شود: `logread \| grep xguard-fetch` نشان می‌دهد هر منبع چرا شکست خورد (GitHub بسته، مخزن بسته‌ها در دسترس نیست، چک‌سام…). یک منبع در دسترس اضافه کنید، ساعت روتر و `bootstrap_dns` را ببینید، یا xray را از PC بفرستید. |
 | `no-node` | فعال است ولی نود فعالی نیست ← در صفحهٔ وب اضافه کنید. kill-switch از قبل فعال است. |
 | `starting` / `restarting` | برای چند ثانیه عادی است. |
 | `degraded` | xray اجراست ولی تونل ترافیک نمی‌گذراند. دستگاه‌های VPN **اینترنت ندارند** (طراحی‌شده). تا بی‌نهایت تلاش می‌کند و با چند نود، بعد از `fail_threshold × probe_interval` ثانیه به نود بعدی می‌رود. نود، سرور، `probe_url` و ساعت را بررسی کنید. |
@@ -44,10 +44,19 @@ DNS کلاینت را بررسی کنید (باید خود روتر باشد)، 
 روتر ساعت باتری‌دار ندارد. xguard قبل از دانلود xray و بعد هر ساعت، ساعت را از هدر `Date:` در HTTP ساده (پورت ۸۰) میزبان‌های `time_hosts` (پیش‌فرض `1.1.1.1`) درست می‌کند. اگر پورت ۸۰ به آن‌ها بسته است `time_hosts` را عوض کنید، یا دستی `date -u -s "YYYY-MM-DD HH:MM:SS"` بزنید.
 
 **xray مدام کشته می‌شود («RSS … above … restarting»).**
-بار را کم کنید یا `rss_kill`/`mem_limit` را بالا ببرید (پیش‌فرض ۴۶/۲۸ مگابایت برای روتر ۱۲۸ مگابایتی مناسب است). `free -m` و فعال بودن zram (`cat /proc/swaps`) را ببینید. اتصال‌های هم‌زمان کمتر، بدون sniffing و `log_level warning` کمک می‌کند.
+بار را کم کنید یا `rss_kill`/`mem_limit` را بالا ببرید (به‌طور پیش‌فرض بر اساس RAM روتر تعیین می‌شوند؛ `ubus call xguard status` مقدار فعلی را نشان می‌دهد). `free -m` و فعال بودن zram (`cat /proc/swaps`) را ببینید. روی روتر ۱۲۸ مگابایتی اگر جا هست xray را روی فلش بگذارید (`xray_storage flash`): حدود ۳۰ مگابایت آزاد می‌شود. اتصال‌های هم‌زمان کمتر، بدون sniffing و `log_level warning` کمک می‌کند.
+
+**با `xray_storage system` (یا منبع `feed`) تونل `degraded` می‌ماند ولی با نسخهٔ GitHub کار می‌کند.**
+نسخهٔ xray در مخزن بسته‌ها ممکن است از آنچه سرور شما لازم دارد قدیمی‌تر باشد. `xray_storage ram`/`flash` را با منبع `github` یا mirror انتخاب کنید (`xguardctl update-xray`)، یا بسته را به‌روز کنید.
+
+**«not enough flash space for xray, keeping it in RAM».**
+`xray_storage flash` حدود ۲۵ تا ۳۵ مگابایت جای خالی لازم دارد (`df -h /overlay`). xguard از RAM به کارش ادامه می‌دهد؛ جا آزاد کنید و دوباره محل را عوض کنید، یا `ram` را انتخاب کنید.
+
+**مسدودسازی برای یک دستگاه کار نمی‌کند.**
+مطمئن شوید IP/MAC ورودی همان آدرس فعلی دستگاه است (تب *مسدودسازی* lease متناظر را نشان می‌دهد) و دستگاه از DNS روتر استفاده می‌کند. گوشی‌هایی که «آدرس Wi‑Fi خصوصی» دارند برای هر شبکه MAC جدا دارند. بدون `dnsmasq-full` مسدودسازی دامنه برای ترافیک مستقیم تا `acct_interval` ثانیه طول می‌کشد.
 
 **کند است.**
-MT7621 شتاب AES ندارد. نودهای بدون رمزگذاری دوبل را ترجیح دهید؛ Reality/Vision یا رمزهای مبتنی بر chacha20 در نرم‌افزار ارزان‌تر از AES-GCM هستند. `top` نشان می‌دهد xray CPU را پر کرده یا نه. محدودیت‌های سرعت (policer) هم عمداً سرعت را سقف می‌زنند.
+سرعت به CPU بستگی دارد: MT7621 (4A Gigabit) شتاب AES ندارد (چند ده مگابیت)؛ روترهای ARMv8 مثل AX3000T دارند. نودهای بدون رمزگذاری دوبل را ترجیح دهید؛ Reality/Vision یا رمزهای مبتنی بر chacha20 در نرم‌افزار ارزان‌تر از AES-GCM هستند. `top` نشان می‌دهد xray CPU را پر کرده یا نه. محدودیت‌های سرعت (policer) هم عمداً سرعت را سقف می‌زنند.
 
 **QUIC / برنامه‌های UDP کار نمی‌کنند.**
 `block_quic=1` عمداً UDP/443 را دور می‌ریزد. نودهای SSH اصلاً UDP حمل نمی‌کنند. نودهای VLESS/VMess/Trojan/SS می‌توانند (مگر سرور اجازه ندهد).
@@ -70,10 +79,10 @@ MT7621 شتاب AES ندارد. نودهای بدون رمزگذاری دوبل 
 ## خودتان kill-switch را آزمایش کنید
 
 ```sh
-touch /tmp/xguard/hold; killall xray     # حالا دستگاه VPN باید کاملاً بدون اینترنت باشد
+touch /tmp/xguard/hold; xguardctl restart   # حالا دستگاه VPN باید کاملاً بدون اینترنت باشد
 rm /tmp/xguard/hold                      # xray برمی‌گردد و اینترنت هم
 ```
 
 ## گزارش باگ
 
-لطفاً این‌ها را بگذارید: مدل روتر، نسخهٔ OpenWrt/xguard (`cat /etc/xguard.version`)، `xguardctl status`، `xguardctl logs`، `nft list table inet xguard`، `free -m`. **لینک نودها، رمزها و UUIDها را** از متنی که می‌گذارید حذف کنید.
+لطفاً این‌ها را بگذارید: مدل روتر، نسخهٔ OpenWrt/xguard (`cat /etc/xguard.version`)، `xguardctl arch`، `xguardctl status`، `xguardctl logs`، `nft list table inet xguard`، `free -m`. **لینک نودها، رمزها و UUIDها را** از متنی که می‌گذارید حذف کنید.

@@ -2,143 +2,147 @@
 
 🇮🇷 [فارسی](INSTALL.fa.md) · 🇬🇧 English · [← README](../README.md)
 
+xguard is a **package** that you install on a router that already runs OpenWrt. It does not replace your firmware: your network, Wi‑Fi and other packages stay as they are. The package manager installs everything xguard needs from your router's own package feeds.
+
 ## 0. Requirements
 
 | | |
 |---|---|
-| Router | **Xiaomi Mi Router 4A Gigabit** (`xiaomi,mi-router-4a-gigabit`, MT7621, 128 MB RAM, 16 MB flash). Other boards: see [BUILD.md](BUILD.md). |
-| Current firmware | Must already run **OpenWrt** (the release file is a *sysupgrade* image). If the router still has Xiaomi's stock firmware, first install OpenWrt following the [OpenWrt device page](https://openwrt.org/toh/xiaomi/mir4a_gigabit), then continue here. |
-| PC | `ssh` client (Linux/macOS/Windows 10+), able to reach the router. |
-| A VPN node | A `vless://` / `vmess://` / `trojan://` / `ss://` link, a raw xray outbound JSON, or an SSH server. |
+| OpenWrt | **22.03, 23.05, 24.10 or 25.12** (and later). 22.03–24.10 use `opkg` → `.ipk`; 25.12+ uses `apk` → `.apk`. OpenWrt 21.02 and older are not supported: they have no `ucode` and no `firewall4`, which xguard is built on. |
+| Router | Any model OpenWrt supports, any CPU (MIPS, ARM, AArch64, x86, RISC-V). xray-core is downloaded for the router's CPU automatically. Tested: **Xiaomi AX3000T** (MediaTek Filogic, aarch64, 256 MB), **Xiaomi 4A Gigabit** (MT7621, mipsel, 128 MB). |
+| RAM | 128 MB minimum. With 128 MB keep xray on flash if you can (see step 4), or in RAM with zram. |
+| Flash | About **3–5 MB** free for xguard and its dependencies (`df -h /overlay`). Keeping xray itself on flash needs another **~25–35 MB**. |
+| Internet | The router must reach its package feeds (`opkg update` / `apk update` must work) and have a correct clock. |
+| A VPN node | A `vless://` / `vmess://` / `trojan://` / `ss://` / `socks://` link, a raw xray outbound JSON, or an SSH server. |
 
-> ⚠️ Flashing replaces the whole firmware. Keep a backup and do not interrupt power while flashing.
+Before you start, keep a backup of your settings:
+```sh
+ssh root@<router> 'sysupgrade -b /tmp/backup.tar.gz && cat /tmp/backup.tar.gz' > router-backup.tar.gz
+```
+(It contains your Wi‑Fi passwords — keep it private.)
 
-## 1. Download and verify
+## 1. Install
 
-From the [latest release](../../../releases/latest) download:
+### a) With the installer (recommended)
 
-- `xguard-<tag>-openwrt-<ver>-xiaomi_mi-router-4a-gigabit-sysupgrade.bin` — the firmware
-- `xray.gz`, `xray.gz.sha256` — Xray-core for the router's RAM
-- `SHA256SUMS`
+On the router (SSH in as root), with internet access:
 
 ```sh
-sha256sum -c SHA256SUMS          # Linux/macOS
-Get-FileHash <file> -Algorithm SHA256   # Windows PowerShell, compare by eye
+wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
+sh /tmp/install.sh
 ```
+Or download `install.sh` and the package for your router (`xguard_*.ipk` or `xguard-*.apk`) from the [latest release](../../../releases/latest), copy them **into the same directory** on the router and run `sh install.sh` there — it then uses the local package instead of downloading.
 
-## 2. Back up (on the router that currently runs OpenWrt)
+The installer:
+1. checks the OpenWrt version and picks `opkg` or `apk`;
+2. updates the package lists;
+3. replaces `dnsmasq` by **`dnsmasq-full`** (your `/etc/config/dhcp` is kept exactly as it was; everything is downloaded before the old one is removed);
+4. installs xguard **and all its dependencies** (`ucode` modules, `rpcd-mod-ucode`, `uhttpd-mod-ubus`, `kmod-nft-tproxy`, `ip-full`, `zram-swap`, `openssh-client`, `sshpass`, `unzip`, …);
+5. downloads xray-core for this router's CPU (from GitHub, or from the router's package feed if GitHub is blocked);
+6. prints the address of the web UI.
+
+Nothing is enabled yet: no traffic is touched until you switch xguard on.
+
+Options (`sh install.sh --help`):
+
+| Option | |
+|---|---|
+| `--storage ram\|flash\|system` | where xray lives (step 4); default `ram` |
+| `--no-xray` | do not download xray now (it is downloaded when you enable xguard) |
+| `--keep-dnsmasq` | keep the plain `dnsmasq` (see below) |
+
+With `wget … | sh -s -- --storage flash` options also work when piping.
+
+### b) By hand
 
 ```sh
-ssh root@<router> 'sysupgrade -b /tmp/backup.tar.gz && cat /tmp/backup.tar.gz' > router-config-backup.tar.gz
-ssh root@<router> 'cat /dev/mtd3ro' > factory-mtd3.bin     # Wi-Fi calibration (64 KiB)
+# OpenWrt 22.03 / 23.05 / 24.10
+opkg update
+opkg remove dnsmasq && opkg install dnsmasq-full     # optional but recommended, see below
+opkg install /tmp/xguard_*_all.ipk
+
+# OpenWrt 25.12+
+apk update
+apk add dnsmasq-full                                 # replaces dnsmasq in one step
+apk add --allow-untrusted /tmp/xguard-*.apk          # the package is not signed by OpenWrt
 ```
-`router-config-backup.tar.gz` contains your Wi‑Fi passwords — keep it private. `sysupgrade` does not touch the calibration partition, but keep the copy anyway.
+(`opkg remove dnsmasq` stops DNS/DHCP for a moment; with opkg download `dnsmasq-full` first if your connection is flaky.)
 
-## 3. Flash (clean install)
+**Why dnsmasq-full?** Only it can put the addresses of exempted / per-user blocked *domains* into nftables sets at the moment it resolves them. With plain `dnsmasq` xguard still works: those addresses are then added from the DNS log a few seconds later, so the first connection to an exempted domain may still go through the tunnel, and a per-user domain block takes a few seconds to apply to *direct* traffic (VPN traffic is checked by xray immediately).
 
-The firmware refuses to carry old settings over from older OpenWrt versions, so flash **without keeping settings**:
+## 2. Configure (web UI)
 
-```sh
-ssh root@<router> 'cat > /tmp/fw.bin' < xguard-*-sysupgrade.bin
-ssh root@<router> 'sysupgrade -T /tmp/fw.bin && sysupgrade -n /tmp/fw.bin'
-```
-(`-T` only tests the image; `-n` wipes the settings.) With LuCI: *System → Backup / Flash Firmware → Flash image…* and **untick "Keep settings"**.
+Open **`http://<router>/xguard/`** and log in as `root`. If LuCI is installed the same page is also under **Services → xguard VPN**.
 
-The router reboots by itself (about 2 minutes). Do not power it off.
+1. **Nodes** → *Add node*: paste a link (use *Check link*), or choose *Raw xray JSON* / *SSH tunnel*. Mark one node as *main*; the others are failover (in list order).
+2. **Network** → choose the default policy (*everything direct* or *everything VPN*) and set interfaces / devices to **VPN**, **Direct** or **Block**. Device names are the kernel's (`phy0-ap0` = first Wi‑Fi AP, `lan1`, `lan2`, … on DSA switches, `wlan0`, `eth0.1` on older targets).
+3. *(Optional)* **Blocking** (for everybody, or per user), **Limits and quotas**, **Settings**.
+4. Switch **Enabled** (top right). From now on the kill-switch protects every VPN/Block client.
 
-## 4. First boot
-
-- The default address is **`192.168.1.1`**. If your upstream network is also `192.168.1.0/24`, connect **only a LAN cable to the PC**, leave the WAN port unplugged until you've restored/changed the settings.
-- Set a root password right away: `ssh root@192.168.1.1` then `passwd`.
-- *(Optional)* restore your old network/Wi‑Fi settings:
-  ```sh
-  ssh root@192.168.1.1 'cat > /tmp/b.tar.gz' < router-config-backup.tar.gz
-  ssh root@192.168.1.1 'sysupgrade -r /tmp/b.tar.gz && reboot'
-  ```
-  The restore also brings back your old `/etc/config/system`; zram then falls back to its default size (half of the RAM), which works. To pin it: `uci set system.@system[0].zram_size_mb=48; uci commit system`.
-
-## 5. Put xray-core into the router's RAM
-
-xray (33 MB unpacked) does **not** fit on flash and is never stored there. It lives in `/tmp/xguard/xray` and must be provided after every boot. Choose one:
-
-### a) Push it from your PC (simplest, manual)
-
-```sh
-cat xray.gz | ssh root@<router> "xguardctl push-xray $(cut -d' ' -f1 xray.gz.sha256)"
-```
-Windows (from a clone of this repo, after downloading the release files into `dist\`):
-```powershell
-powershell -File tools\push-xray.ps1 -Router <router>
-```
-The router stops any running xray (RAM cannot hold two copies), unpacks the new one, checks the SHA-256 and the supervisor starts it.
-
-By hand, without the helper: `gunzip -c xray.gz | ssh root@<router> 'cat > /tmp/xguard/xray && chmod 755 /tmp/xguard/xray'` (stop xray first if it is running; the path must be exactly `/tmp/xguard/xray`).
-
-> ⚠️ Do **not** install OpenWrt's `xray-core` package (not even with `opkg -d ram`): xguard only looks at `/tmp/xguard/xray`, and the feed's version (25.1.30 on 24.10) is too old for the configs xguard generates (`VLESS settings: "vnext" is empty`). Use the `xray.gz` from the release.
-
-### b) Let the router download it by itself after every boot (recommended)
-
-Give it one or more **sources** (UI → *Settings*, or UCI). It tries them in order, retrying forever with backoff:
-
-```sh
-uci add_list xguard.main.source='https://example.com/xguard/xray.gz'   # xray.gz.sha256 must sit next to it
-uci commit xguard
-```
-Source types:
-- `https://host/path/xray.gz` — any static host (needs `xray.gz.sha256` at the same URL + `.sha256`).
-- `ssh://user@host[:port]/path/xray.gz` — your own server over SSH (key `/etc/xguard/id_ed25519`, create with `xguardctl genkey`); a locked-down helper is in [`tools/mirror/`](../tools/mirror) (`setup-mirror.sh`).
-- GitHub release assets (`https://github.com/<owner>/<repo>/releases/download/<tag>/xray.gz`) may also work if GitHub is reachable from your router — they redirect to a CDN, so test with `xguardctl update-xray` and `xguardctl logs`.
-
-Why not the official zip? The router has no `unzip`, and unpacking a zip would need 10 MB + 33 MB of RAM at once. The gzip is streamed through `gunzip` straight into place.
-
-Check: `xguardctl status` shows `xray_version=…` and `status=…`.
-
-## 6. Configure (web UI)
-
-Open **`http://<router>/xguard/`** and log in as `root`. If LuCI is installed, the same page is also available as **Services → xguard VPN** (it reuses your LuCI login).
-
-1. **Nodes** → *Add node*: paste a link (use *Check link*), or choose *Raw xray JSON* / *SSH tunnel*. Mark one node as *main*; others are failover (in list order).
-2. **Network** → set each interface to **VPN**, **Direct** or **Block**. Never touch the WAN interface here. Device names are shown as the kernel knows them (`phy0-ap0` = 2.4 GHz Wi‑Fi AP, `phy1-ap0` = 5 GHz, `lan1`, `lan2`, …).
-3. *(Optional)* device exceptions, destinations that bypass the VPN, **Speed limits**, **Settings** (sources, memory limits, DNS, probe URL).
-4. Switch **Enabled** (top right). From this moment the kill-switch is active for every VPN/Block interface.
+The WAN (internet-facing) interfaces are detected from your firewall: the networks of the masquerading zone — the WAN port, PPPoE, a Wi‑Fi client uplink (`wwan`), USB tethering… `xguardctl wan` shows them; *Settings → WAN interfaces* overrides the detection.
 
 Command-line equivalent: see [CONFIGURATION.md](CONFIGURATION.md).
 
-## 7. Verify
+## 3. Verify
 
 ```sh
-xguardctl status        # status=running, alive=1, delay=…
+xguardctl status        # status=running, alive=1, delay=…, xray_where=ram|flash|system
 ```
-- From a client on a VPN interface: your public IP must be the VPN's (e.g. `curl https://ifconfig.me`).
-- **Test the kill-switch:** on the router run `touch /tmp/xguard/hold; killall xray`. The client must lose internet completely and `status` becomes `updating`. Then `rm /tmp/xguard/hold` — it recovers by itself.
-- Watch memory over time: `xguardctl status` (`rss_kb`, `avail_kb`) and `free -m`.
+- From a client that goes through the VPN: the public IP must be the VPN's (`curl https://ifconfig.me`).
+- **Test the kill-switch:** on the router `touch /tmp/xguard/hold; xguardctl restart`. VPN clients must lose internet completely (`status` becomes `updating`). `rm /tmp/xguard/hold` and it recovers by itself.
+- Watch memory: `xguardctl status` (`rss_kb`, `avail_kb`) and `free -m`.
 
-## 8. Updating
+## 4. Where xray lives (RAM, flash or system)
 
-- **xray-core:** build/download a new `xray.gz`, then push it (5a) or run `xguardctl update-xray` (5b).
-- **xguard/firmware:** flash the new release image. Within the same OpenWrt series you may omit `-n` to keep your settings (`/etc/config/xguard` is preserved); take a backup first. xray must be provided again after the reboot.
+xray-core is a 25–35 MB program. You choose where it is kept (web UI → *Settings → Where xray lives*, or `uci set xguard.main.xray_storage=…`):
 
-## 9. Emergency off / uninstall
+| `xray_storage` | Path | Pros | Cons |
+|---|---|---|---|
+| `ram` *(default)* | `/tmp/xguard/xray` | nothing is written to flash; works with tiny flash | uses ~30–35 MB of RAM all the time; downloaded again after every reboot |
+| `flash` | `/usr/share/xguard/xray` | survives reboots (no download at boot); frees that RAM (the kernel reads the program from flash as needed) | needs ~25–35 MB of free flash |
+| `system` | `xray_path`, default `/usr/bin/xray` | uses an xray you installed yourself (e.g. the `xray-core` package) | xguard never updates it; feed versions can be old and may not work with your server |
+
+Switching moves the binary you already have to the new place (if there is room) and restarts xray once. If flash turns out to be too full, xguard keeps xray in RAM and says so in the status (`xray_where=ram`). Removing the package deletes the binary xguard downloaded (never a `system` one).
+
+## 5. Getting xray onto the router
+
+The router downloads xray itself — when you install, when you enable xguard with no binary present, after a reboot with `ram` storage, and on `xguardctl update-xray`. It tries the sources in order (`list source`, web UI → *Settings*), forever, with backoff:
+
+| Source | |
+|---|---|
+| `github` | the latest official Xray-core release for this CPU (`github:v26.1.1` = that version); verified against the project's `.dgst` |
+| `feed` | the `xray-core` package of the router's package feeds (only its binary is used, the package is not installed). Works where GitHub is blocked; the version can be older (22.03: 1.8.x). |
+| `https://host/path/xray-{arch}.gz` | your own mirror; `{arch}` becomes this router's build name (`xguardctl arch`: `arm64-v8a`, `mips32le`, `arm32-v7a`, …). `<url>.sha256` must hold the sha256 of the **uncompressed** binary. Files for every CPU: `tools/build-xray.sh`. |
+| `ssh://user@host[:port]/path/xray-{arch}.gz` | your own server over SSH (key `/etc/xguard/id_ed25519`, `xguardctl genkey`); a locked-down helper is in [`tools/mirror/`](../tools/mirror) |
+
+Default: `github`, then `feed`. While xguard is enabled the router's DNS goes through the tunnel, which is down during the download; xguard therefore resolves just the download domains through your ISP's resolvers for the duration of the download.
+
+**Push it from your PC** when the router cannot download anything:
+```powershell
+powershell -File tools\push-xray.ps1 -Router <router>      # Windows: asks the router for its CPU, downloads, pushes
+```
+```sh
+cat xray-<arch>.gz | ssh root@<router> "xguardctl push-xray $(cut -d' ' -f1 xray-<arch>.gz.sha256)"
+```
+The release contains `xray-<arch>.gz` files for the common CPUs.
+
+`xguardctl fetch-xray` downloads now (also while xguard is disabled).
+
+## 6. Updating
+
+- **xguard:** run the new `install.sh` again (or `opkg install` / `apk add --allow-untrusted` the new package). `/etc/config/xguard` is kept.
+- **xray-core:** `xguardctl update-xray` (or the button in *Status*), or push a new one.
+- **OpenWrt sysupgrade:** packages you added are not kept by a sysupgrade. Afterwards install xguard again (your settings come back if you kept `/etc/config/xguard`).
+
+## 7. Emergency off / uninstall
 
 ```sh
 xguardctl disable                 # kill-switch and DNS hook removed within ~5 s
-# or, even if the supervisor is dead:
-/usr/sbin/xguardd unguard
+/usr/sbin/xguardd unguard         # the same, immediately, even if the supervisor is dead
+opkg remove xguard                # or: apk del xguard   (also removes the kill-switch, DNS hook and routing rule)
 ```
-To go back to plain OpenWrt, flash an official OpenWrt image with `sysupgrade -n`.
+The dependencies stay installed; remove them by hand if you want (`dnsmasq-full` → `dnsmasq` only if you know you do not need it).
 
-## 10. Alternative: install as a package (no re-flash)
+## 8. Other transparent proxies
 
-For a router that **already runs OpenWrt 24.10 (opkg)** and has enough free flash, the release also contains `xguard_<version>_all.ipk` (≈ 30 KB, architecture independent). It installs xguard on top of your existing system instead of replacing it.
-
-- `opkg` installs **every package xguard needs by itself**, as dependencies from the OpenWrt feeds: `dnsmasq-full`, `ucode`, `ucode-mod-fs/uci/ubus`, `rpcd`, `rpcd-mod-ucode`, `uhttpd`, `uhttpd-mod-ubus`, `ip-full`, `firewall4`, `uclient-fetch`, `ca-bundle`, `kmod-nft-tproxy`, `kmod-zram`, `zram-swap`, `openssh-client`, `openssh-keygen`, `sshpass`. Packages you already have are not touched. **`dnsmasq-full` is mandatory** (the stock `dnsmasq` has no `nftset`, which exempted domains need to work while xray is down); if your router still has the stock `dnsmasq` as an installed package, run `opkg remove dnsmasq` first (DNS/DHCP are down for a few seconds), then install the package. So the router needs a working internet connection and a correct clock for `opkg update`, and the `kmod-*` packages must match your running kernel.
-- **Flash space:** the new dependencies are small except OpenSSH (`openssh-client` + `libopenssl3`, about 4.6 MB unpacked, roughly 2 MB of flash). Check `df -h /overlay` first (≈ 5 MB free is comfortable). On a Xiaomi 4A Gigabit that still carries old packages (≈ 1 MB free) it will **not** fit — clean the router or use the firmware image.
-- OpenWrt 25.12 and newer use `apk`; this `.ipk` is for `opkg` (24.10 and older).
-
-```sh
-ssh root@<router> 'cat > /tmp/xguard.ipk' < xguard_*_all.ipk
-ssh root@<router> 'opkg update && opkg install /tmp/xguard.ipk'
-```
-Then continue with steps 5–7 above (xray into RAM, web UI, verify). The only thing the package does not ship is xray-core itself (33 MB, lives in RAM). Your `/etc/config/xguard` survives upgrades; `opkg remove xguard` also removes the kill-switch, DNS hook and routing rule.
-
-> The package format has been verified with `opkg`'s own parser and the file layout is identical to the firmware image, and it has been installed on a live Xiaomi 4A Gigabit running OpenWrt 24.10 (offline, with its dependencies). Traffic through the tunnel has not been verified yet.
+Do not run xguard together with passwall, passwall2, OpenClash or homeproxy: they all take over DNS and the firewall. Disable the other one first (the installer warns if one is enabled). Having them installed but disabled is fine.

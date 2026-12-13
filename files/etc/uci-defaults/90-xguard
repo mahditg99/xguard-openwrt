@@ -3,10 +3,13 @@
 
 /etc/init.d/xguard enable
 
-# zram swap: compress cold pages (the xray binary in tmpfs, Go heap) instead of running out of RAM
-uci -q set system.@system[0].zram_size_mb='48'
-uci -q set system.@system[0].zram_comp_algo='lzo-rle'
-uci -q commit system
+# zram swap on small routers (128 MB): compress cold pages (the xray binary in tmpfs, Go heap) instead of running out
+# of RAM. Bigger routers keep their own settings.
+if [ "$(awk '/^MemTotal/{print $2}' /proc/meminfo)" -lt 200000 ] && [ -z "$(uci -q get system.@system[0].zram_size_mb)" ]; then
+	uci -q set system.@system[0].zram_size_mb='48'
+	uci -q set system.@system[0].zram_comp_algo='lzo-rle'
+	uci -q commit system
+fi
 
 # our web UI lives in /www/xguard and is served by uhttpd from /www.
 # (rfc1918_filter is DNS-rebinding protection, not an access list; access is protected by the root password.)

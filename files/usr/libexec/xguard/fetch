@@ -1,14 +1,23 @@
 #!/bin/sh
-# fetch <outfile>: download the xray binary into RAM (tmpfs), verify, never keep a second copy.
+# fetch <outfile>: download the xray binary to <outfile> (RAM or flash, see xray_storage), verify, never keep a
+# second copy of the binary.
 #
-# Sources come from `list source` in /etc/config/xguard, tried in order:
-#   https://host/path/xray.gz         the .gz is streamed straight through gunzip (peak RAM = one binary);
-#                                     https://host/path/xray.gz.sha256 holds sha256 of the UNCOMPRESSED binary
-#                                     If /etc/xguard/pin/<host>.crt exists, ONLY that certificate is trusted for <host>
-#                                     (self-signed mirror, see tools/mirror/setup-https-mirror.sh); the host may carry :port.
-#   ssh://user@host[:port]/path/xray.gz   runs `cat /path/xray.gz` (and .sha256) over OpenSSH with
-#                                     /etc/xguard/id_ed25519 (works with a forced-command mirror key)
-# exit 0 = success, 1 = nothing worked this round (caller retries with backoff, forever)
+# Sources come from `list source` in /etc/config/xguard, tried in order. "{arch}" in a source is replaced by this
+# router's Xray-core build name (arm64-v8a, mips32le, arm32-v7a, ...: `xguardctl arch`), so one mirror can serve
+# every router model:
+#   github  | github:v26.1.1      the official Xray-core release (latest or that version) straight from GitHub:
+#                                 Xray-linux-<arch>.zip, verified against the project's .dgst (needs the unzip package;
+#                                 the zip is kept in RAM until the binary is unpacked)
+#   feed                          the xray-core package of the router's own OpenWrt feed (only its binary is used;
+#                                 for networks where GitHub is blocked; the feed version may be older)
+#   https://host/path/xray-{arch}.gz  the .gz is streamed straight through gunzip (peak = one binary);
+#                                 <url>.sha256 holds sha256 of the UNCOMPRESSED binary
+#                                 If /etc/xguard/pin/<host>.crt exists, ONLY that certificate is trusted for <host>
+#                                 (self-signed mirror, see tools/mirror/setup-https-mirror.sh); the host may carry :port.
+#   ssh://user@host[:port]/path/xray-{arch}.gz   runs `cat /path/...gz` (and .sha256) over OpenSSH with
+#                                 /etc/xguard/id_ed25519 (works with a forced-command mirror key)
+# exit 0 = success, 1 = nothing worked this round (caller retries with backoff, forever),
+#      3 = the target file system is full (caller falls back from flash to RAM)
 #
 # Chicken-and-egg: while xguard is enabled, dnsmasq only resolves through xray, which is not running yet.
 # So host names of the sources are resolved directly (bootstrap_dns) and handed to dnsmasq temporarily
@@ -18,32 +27,89 @@ OUT="$1"
 [ -n "$OUT" ] || exit 2
 LIB=${XGUARD_LIB:-/usr/lib/xguard}
 ETC=${XGUARD_ETC:-/etc/xguard}
+RUN=${XGUARD_RUN:-/tmp/xguard}
 PART="$OUT.part"
+ZIP=$RUN/xray-dl.zip
 KEY=$ETC/id_ed25519
 SSHOPTS="-i $KEY -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$ETC/known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o LogLevel=ERROR"
 HOSTS_DIR=${XGUARD_HOSTS_DIR:-/tmp/hosts}
 BOOT=$HOSTS_DIR/xguard-bootstrap
+# dnsmasq servers file managed by xguardd (dns_srvfile): per-domain upstreams for the duration of a download
+SRV=$RUN/dnsmasq.servers
 
-say() { logger -t xguard-fetch "$*"; }
+say() { logger -t xguard-fetch "$*"; echo "$*" >&2; }
 
 cleanup() {
 	if [ -f "$BOOT" ]; then
 		rm -f "$BOOT"
 		killall -HUP dnsmasq 2>/dev/null
 	fi
-	rm -f "$PART"
+	if [ -s "$SRV" ]; then
+		: > "$SRV"		# in place: dnsmasq's jail has this very inode bind-mounted
+		killall -HUP dnsmasq 2>/dev/null
+	fi
+	rm -f "$PART" "$ZIP"
+	rm -rf "$RUN/feed"
 }
 trap cleanup EXIT
+
+mkdir -p "$(dirname "$OUT")" "$RUN"
 
 is_ip() {
 	case "$1" in ""|*[!0-9.]*) return 1;; *) return 0;; esac
 }
 
+# the file system of $OUT has (almost) no room left: a failed write was a full disk, not a network problem
+nospace() {
+	local free
+	free=$(df -k "$(dirname "$OUT")" 2>/dev/null | awk 'NR > 1 { v = $(NF - 2) } END { print v }')
+	[ -n "$free" ] && [ "$free" -lt 2048 ]
+}
+
+# a write into $PART failed: give up on this target if it is the disk, else try the next source
+write_failed() {
+	if nospace; then
+		say "not enough space for xray in $(dirname "$OUT")"
+		rm -f "$PART"
+		exit 3
+	fi
+	say "$1"
+	rm -f "$PART"
+}
+
+# resolvers for bootstrap_host: the WAN's own (ISP) servers first - on filtered networks they hand out addresses that
+# are actually reachable - then bootstrap_dns
+resolvers() {
+	{ sed -n 's/^nameserver[ \t]*\([0-9.]*\)$/\1/p' /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf.auto 2>/dev/null | grep -v '^127\.'
+	  ucode "$LIB/gen.uc" get bootstrap_dns "1.1.1.1 8.8.8.8" | tr ' ,' '\n\n'; } | awk 'NF && !seen[$0]++'
+}
+
+use_srv() {
+	[ -f "$SRV" ] && [ "$(uci -q get dhcp.@dnsmasq[0].serversfile)" = "$SRV" ]
+}
+
+# registrable domain: master.dl.sourceforge.net -> sourceforge.net, www.example.co.uk -> example.co.uk
+domain_of() {
+	echo "$1" | awk -F. '{ if (NF >= 3 && length($NF) == 2 && $(NF-1) ~ /^(co|com|net|org|ac|gov|edu)$/) print $(NF-2) "." $(NF-1) "." $NF;
+		else if (NF >= 2) print $(NF-1) "." $NF; else print $0 }'
+}
+
 # make $1 resolvable although the normal resolver is the (not yet running) tunnel
 bootstrap_host() {
-	local host="$1" s ip
+	local host="$1" s ip d
 	is_ip "$host" && return 0
-	for s in $(ucode "$LIB/gen.uc" get bootstrap_dns "1.1.1.1 8.8.8.8"); do
+	[ -n "$RESOLVERS" ] || RESOLVERS=$(resolvers)
+	if use_srv; then
+		# the whole domain goes to the WAN resolvers while this download runs
+		d=$(domain_of "$host")
+		grep -q "^server=/$d/" "$SRV" 2>/dev/null && return 0
+		for s in $RESOLVERS; do echo "server=/$d/$s" >> "$SRV"; done
+		killall -HUP dnsmasq 2>/dev/null
+		sleep 1
+		return 0
+	fi
+	grep -q " $host\$" "$BOOT" 2>/dev/null && return 0
+	for s in $RESOLVERS; do
 		ip=$(nslookup "$host" "$s" 2>/dev/null | awk '/^Name:/{f=1;next} f && /^Address/{print $NF}' \
 			| grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
 		if [ -n "$ip" ]; then
@@ -63,13 +129,86 @@ verify() {
 	[ ${#want} -eq 64 ] || { say "bad checksum file"; return 1; }
 	got=$(sha256sum "$PART" | cut -d' ' -f1)
 	[ "$got" = "$want" ] || { say "sha256 mismatch (got $got)"; return 1; }
-	chmod 755 "$PART" && "$PART" version >/dev/null 2>&1 || { say "downloaded binary does not run"; return 1; }
+	chmod 755 "$PART" && "$PART" version >/dev/null 2>&1 || { say "downloaded binary does not run on this router"; return 1; }
 	mv "$PART" "$OUT"
+}
+
+# official release zip from GitHub; $1 = version tag or empty (latest)
+from_github() {
+	local ver="$1" arch base want got member h
+	arch=$(ucode "$LIB/gen.uc" arch)
+	[ -n "$arch" ] || { say "unknown CPU architecture, cannot pick an Xray-core build"; return 1; }
+	command -v unzip >/dev/null 2>&1 || { say "the github source needs the unzip package (opkg install unzip / apk add unzip)"; return 1; }
+	if [ -z "$ver" ] || [ "$ver" = latest ]; then
+		base=https://github.com/XTLS/Xray-core/releases/latest/download
+	else
+		base=https://github.com/XTLS/Xray-core/releases/download/$ver
+	fi
+	# GitHub redirects the download to its asset hosts: they must resolve as well
+	bootstrap_host github.com || return 1
+	for h in objects.githubusercontent.com release-assets.githubusercontent.com; do bootstrap_host $h; done
+	want=$(uclient-fetch -q -T 15 -O - "$base/Xray-linux-$arch.zip.dgst" 2>/dev/null | tr -d '\r' \
+		| sed -n 's/^SHA2-256= *\([0-9a-f]\{64\}\).*/\1/p' | head -n1)
+	[ -n "$want" ] || { say "no checksum at $base/Xray-linux-$arch.zip.dgst"; return 1; }
+	rm -f "$ZIP"
+	uclient-fetch -q -T 60 -O "$ZIP" "$base/Xray-linux-$arch.zip" 2>/dev/null || { say "download failed: $base/Xray-linux-$arch.zip"; rm -f "$ZIP"; return 1; }
+	got=$(sha256sum "$ZIP" | cut -d' ' -f1)
+	[ "$got" = "$want" ] || { say "zip checksum mismatch (got $got)"; rm -f "$ZIP"; return 1; }
+	# OpenWrt's 32-bit MIPS userland is soft-float
+	member=xray
+	case "$arch" in mips32|mips32le) unzip -l "$ZIP" 2>/dev/null | grep -q ' xray_softfloat$' && member=xray_softfloat;; esac
+	if ! unzip -p "$ZIP" "$member" > "$PART" 2>/dev/null; then
+		write_failed "unzip failed"
+		rm -f "$ZIP"
+		return 1
+	fi
+	rm -f "$ZIP"
+	got=$(sha256sum "$PART" | cut -d' ' -f1)
+	verify "$got"
+}
+
+# the xray-core package of the router's own OpenWrt feed (downloads.openwrt.org is reachable where GitHub is not).
+# Only the binary is unpacked into $OUT; the package is not installed. The package manager verifies the feed's
+# signature and the package checksum. Feed versions can be older than the GitHub release (22.03: 1.8.x).
+from_feed() {
+	local d=$RUN/feed h
+	rm -rf $d; mkdir -p $d
+	# every feed the package manager may pick xray-core from (custom feeds too)
+	for h in $(sed -n 's|^[^#]*https\{0,1\}://\([^/:]*\).*|\1|p' /etc/opkg/*.conf /etc/apk/repositories.d/*.list /etc/apk/repositories 2>/dev/null | sort -u); do
+		bootstrap_host "$h"
+	done
+	if command -v apk >/dev/null 2>&1 && [ -d /etc/apk ]; then
+		(cd $d && apk fetch xray-core >/dev/null 2>&1) || { apk update >/dev/null 2>&1; (cd $d && apk fetch xray-core >/dev/null 2>&1); } \
+			|| { say "xray-core is not in this router's package feed"; rm -rf $d; return 1; }
+		mkdir -p $d/x
+		if ! apk extract --allow-untrusted --destination $d/x $d/xray-core-*.apk >/dev/null 2>&1 || [ ! -s $d/x/usr/bin/xray ]; then
+			say "cannot unpack the xray-core package"; rm -rf $d; return 1
+		fi
+		if ! cat $d/x/usr/bin/xray > "$PART" 2>/dev/null; then rm -rf $d; write_failed "copy failed"; return 1; fi
+	else
+		# the package lists live in RAM and are gone after a reboot
+		(cd $d && opkg download xray-core >/dev/null 2>&1) || { opkg update >/dev/null 2>&1; (cd $d && opkg download xray-core >/dev/null 2>&1); } \
+			|| { say "xray-core is not in this router's package feed"; rm -rf $d; return 1; }
+		if ! tar -xzOf $d/xray-core_*.ipk ./data.tar.gz 2>/dev/null | tar -xzOf - ./usr/bin/xray > "$PART" 2>/dev/null || [ ! -s "$PART" ]; then
+			rm -rf $d
+			write_failed "cannot unpack the xray-core package"
+			return 1
+		fi
+	fi
+	rm -rf $d
+	verify "$(sha256sum "$PART" | cut -d' ' -f1)"
 }
 
 for src in $(ucode "$LIB/gen.uc" sources); do
 	rm -f "$PART"
 	case "$src" in
+	github|github:*)
+		v=${src#github}; v=${v#:}
+		from_github "$v" && { say "xray installed from GitHub (${v:-latest})"; exit 0; }
+		;;
+	feed)
+		from_feed && { say "xray installed from the OpenWrt package feed ($("$OUT" version 2>/dev/null | head -n1))"; exit 0; }
+		;;
 	http://*|https://*)
 		h=${src#*://}; h=${h%%/*}; h=${h%%:*}
 		bootstrap_host "$h" || continue
@@ -77,7 +216,7 @@ for src in $(ucode "$LIB/gen.uc" sources); do
 		[ -f "$ETC/pin/$h.crt" ] && CA="--ca-certificate=$ETC/pin/$h.crt"
 		want=$(uclient-fetch -q -T 20 $CA -O - "$src.sha256" 2>/dev/null | awk '{print $1; exit}')
 		[ -n "$want" ] || { say "no checksum at $src.sha256"; continue; }
-		uclient-fetch -q -T 30 $CA -O - "$src" 2>/dev/null | gunzip -c > "$PART" 2>/dev/null || { say "download failed: $src"; rm -f "$PART"; continue; }
+		uclient-fetch -q -T 30 $CA -O - "$src" 2>/dev/null | gunzip -c > "$PART" 2>/dev/null || { write_failed "download failed: $src"; continue; }
 		verify "$want" && { say "xray installed from $src"; exit 0; }
 		;;
 	ssh://*)
@@ -90,7 +229,7 @@ for src in $(ucode "$LIB/gen.uc" sources); do
 		bootstrap_host "${userhost#*@}" || continue
 		want=$(ssh $SSHOPTS -p "$port" "$userhost" "cat $path.sha256" 2>/dev/null | awk '{print $1; exit}')
 		[ -n "$want" ] || { say "no checksum from $src"; continue; }
-		ssh $SSHOPTS -p "$port" "$userhost" "cat $path" 2>/dev/null | gunzip -c > "$PART" 2>/dev/null || { say "ssh download failed: $src"; rm -f "$PART"; continue; }
+		ssh $SSHOPTS -p "$port" "$userhost" "cat $path" 2>/dev/null | gunzip -c > "$PART" 2>/dev/null || { write_failed "ssh download failed: $src"; continue; }
 		verify "$want" && { say "xray installed from $src"; exit 0; }
 		;;
 	*)

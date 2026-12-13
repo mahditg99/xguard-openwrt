@@ -1,5 +1,33 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 2.0.0 — any router, OpenWrt 22.03+, xray on RAM or flash, per-user blocking / هر روتر، OpenWrt 22.03 به بعد، xray در RAM یا فلش، مسدودسازی هر کاربر
+
+**EN**
+- **Package only, no firmware image any more.** xguard installs on an existing OpenWrt and pulls in its dependencies from the router's own feeds: `.ipk` (opkg, OpenWrt 22.03 / 23.05 / 24.10), `.apk` (apk, 25.12+), and `install.sh`, which picks the right one, swaps `dnsmasq` for `dnsmasq-full` (keeping `/etc/config/dhcp`) and downloads xray.
+- **Any router / CPU.** The package is architecture independent; xray-core is downloaded for the router's CPU (`xguardctl arch`: arm64-v8a, mips32le, arm32-v7a, …). Verified on a Xiaomi AX3000T (aarch64).
+- **OpenWrt 22.03+**: fixed for ucode 2022 (config sections were silently not read: `cursor.foreach()` needs an explicit `load()`; no `slice()` builtin). 21.02 and older cannot be supported (no ucode, no firewall4).
+- **Where xray lives** (`xray_storage`): `ram` (default), `flash` (`/usr/share/xguard/xray`: survives reboots, frees ~30 MB of RAM; falls back to RAM when flash is full) or `system` (an existing binary such as the `xray-core` package). Switching moves the binary and restarts xray once.
+- **New xray sources**: `github` (official release for this CPU, verified against the `.dgst`), `feed` (the `xray-core` package of the router's feeds, binary only — for networks where GitHub is blocked), and `{arch}` in mirror URLs (`xray-{arch}.gz`). Default: `github`, `feed`. Downloads work while the tunnel is down: only the download domains are resolved through the WAN resolvers (dnsmasq servers file) for the duration of the download.
+- **Per-user blacklist** (`config ublock`, tab *Blocking*): sites / IPs / CIDRs blocked for one device only. Enforced in prerouting with nft sets filled by dnsmasq-full's nftset (and from the DNS log), plus xray `source`+`domain` rules for tunnelled traffic. The usage report offers *block for everybody* or *only this device*.
+- **WAN interfaces detected** from the firewall's masquerading zone (WAN port, PPPoE, Wi‑Fi client uplink, …) when `wan_if` is not set; re-checked while running.
+- **Memory limits sized from RAM** when `mem_limit` / `rss_kill` are not set (128 MB: 28/46, 256 MB: 64/110, …); conntrack and zram adapted to the router; `GOMAXPROCS` = CPU count.
+- Generated xray configs use the classic `vnext` / `servers` outbound form, so older xray binaries (feed / system) work too.
+- Stopping xguard no longer kills other xray processes (e.g. of the `xray-core` package).
+- Tools: `build-xray.{sh,ps1}` per CPU, `push-xray.ps1 -Arch auto`, multi-arch mirror helpers; CI runs all test suites on OpenWrt 22.03, 23.05, 24.10 and 25.12; new `tests/test-features.sh`.
+
+**FA**
+- **فقط بسته، دیگر ایمیج فریمور نیست.** xguard روی OpenWrt موجود نصب می‌شود و وابستگی‌هایش را از مخزن خود روتر نصب می‌کند: `.ipk` (opkg، OpenWrt 22.03 / 23.05 / 24.10)، `.apk` (apk، 25.12 به بعد)، و `install.sh` که بستهٔ درست را انتخاب می‌کند، `dnsmasq` را با `dnsmasq-full` عوض می‌کند (`/etc/config/dhcp` حفظ می‌شود) و xray را دانلود می‌کند.
+- **هر روتر / هر CPU.** بسته مستقل از معماری است؛ xray-core برای CPU روتر دانلود می‌شود (`xguardctl arch`: arm64-v8a، mips32le، arm32-v7a، …). روی Xiaomi AX3000T (aarch64) تأیید شده.
+- **OpenWrt 22.03 به بعد:** رفع مشکل ucode نسخهٔ 2022 (بخش‌های کانفیگ بی‌صدا خوانده نمی‌شدند: `cursor.foreach()` به `load()` صریح نیاز دارد؛ تابع `slice()` وجود ندارد). 21.02 و قدیمی‌تر قابل پشتیبانی نیستند (ucode و firewall4 ندارند).
+- **محل نگهداری xray** (`xray_storage`): `ram` (پیش‌فرض)، `flash` (`/usr/share/xguard/xray`: بعد از ریبوت می‌ماند، حدود ۳۰ مگابایت RAM آزاد می‌کند؛ اگر فلش پر باشد به RAM برمی‌گردد) یا `system` (باینری موجود مثل بستهٔ `xray-core`). با تغییر، باینری منتقل و xray یک بار ری‌استارت می‌شود.
+- **منابع جدید xray:** `github` (نسخهٔ رسمی برای این CPU، بررسی‌شده با `.dgst`)، `feed` (بستهٔ `xray-core` از مخزن روتر، فقط باینری — برای شبکه‌هایی که GitHub بسته است)، و `{arch}` در آدرس mirror (`xray-{arch}.gz`). پیش‌فرض: `github`، `feed`. دانلود وقتی تونل قطع است هم کار می‌کند: فقط دامنه‌های دانلود، فقط در مدت دانلود، از DNS خود WAN resolve می‌شوند (فایل servers در dnsmasq).
+- **لیست سیاه هر کاربر** (`config ublock`، تب *مسدودسازی*): سایت / IP / CIDR فقط برای یک دستگاه بسته می‌شود. در prerouting با مجموعه‌های nft که nftset در dnsmasq-full (و لاگ DNS) پرشان می‌کند، به‌علاوهٔ قانون `source`+`domain` در xray برای ترافیک تونل. گزارش مصرف دکمهٔ *مسدود برای همه* یا *فقط این دستگاه* دارد.
+- **تشخیص خودکار اینترفیس‌های WAN** از zone دارای masquerade در فایروال (پورت WAN، PPPoE، اتصال Wi‑Fi کلاینت، …) وقتی `wan_if` تنظیم نشده؛ در حین کار هم دوباره بررسی می‌شود.
+- **سقف حافظه بر اساس RAM** وقتی `mem_limit` / `rss_kill` تنظیم نشده (۱۲۸ مگابایت: ۲۸/۴۶، ۲۵۶ مگابایت: ۶۴/۱۱۰، …)؛ conntrack و zram متناسب با روتر؛ `GOMAXPROCS` = تعداد هسته‌ها.
+- کانفیگ تولیدشدهٔ xray از شکل کلاسیک `vnext` / `servers` استفاده می‌کند تا نسخه‌های قدیمی‌تر xray (مخزن / سیستم) هم کار کنند.
+- توقف xguard دیگر پروسه‌های xray دیگر (مثلاً بستهٔ `xray-core`) را نمی‌کشد.
+- ابزارها: `build-xray.{sh,ps1}` برای هر CPU، `push-xray.ps1 -Arch auto`، ابزار mirror چندمعماری؛ CI همهٔ آزمون‌ها را روی OpenWrt 22.03، 23.05، 24.10 و 25.12 اجرا می‌کند؛ آزمون جدید `tests/test-features.sh`.
+
 ## 1.2.0 — default allowance, exempted domains actually exempted / سقف پیش‌فرض و رفع استثنای دامنه‌ای
 
 **EN**

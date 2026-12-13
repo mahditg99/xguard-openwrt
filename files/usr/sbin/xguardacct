@@ -19,7 +19,8 @@ bye() {
 trap bye TERM INT
 
 while :; do
-	if [ "$(opt enabled 0)" = 1 ] && [ "$(opt accounting 1)" = 1 ]; then
+	# with accounting off the harvest only watches the DNS log (exempted / per-user blocked domains)
+	if [ "$(opt enabled 0)" = 1 ]; then
 		acct harvest
 		[ "$(wc -c < $RUN/acct.err 2>/dev/null || echo 0)" -gt 20000 ] && : > $RUN/acct.err
 	fi

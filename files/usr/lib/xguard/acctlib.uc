@@ -14,7 +14,7 @@
 //   XGUARD_RUN XGUARD_ETC XGUARD_NFT XGUARD_TABLE XGUARD_NOW XGUARD_DNSLOG XGUARD_ADDRS XGUARD_NEIGH XGUARD_LEASES
 
 import { open, popen, readfile, writefile, rename, unlink, stat, mkdir, lsdir } from 'fs';
-import { load_config, gen_nft, quota_targets, num, bypass_split, known_clients, in_net, ip_num } from './core.uc';
+import { load_config, gen_nft, quota_targets, num, bypass_split, known_clients, in_net, ip_num, wan_ifaces, ublock_targets, aslice } from './core.uc';
 
 const RUN = getenv('XGUARD_RUN') || '/tmp/xguard';
 const ETC = getenv('XGUARD_ETC') || '/etc/xguard';
@@ -128,8 +128,8 @@ function site_of_name(n) {
 	if (k <= 2)
 		return n;
 	if (length(l[k - 1]) == 2 && SLD[l[k - 2]])
-		return join('.', slice(l, -3));
-	return join('.', slice(l, -2));
+		return join('.', aslice(l, -3));
+	return join('.', aslice(l, -2));
 }
 
 function is_ip(s) {
@@ -140,7 +140,7 @@ function is_ip(s) {
 function host_name(n) {
 	let l = split(n, '.');
 	let base = site_of_name(n);
-	let pre = slice(l, 0, length(l) - length(split(base, '.')));
+	let pre = aslice(l, 0, length(l) - length(split(base, '.')));
 	if (!length(pre))
 		return base;
 	for (let x in pre)
@@ -233,6 +233,10 @@ function read_dns(st, cfg) {
 	let count = 0;
 	let doms = cfg ? bypass_split(cfg.bypass).domains : [];
 	let direct = {};
+	// per-user blacklists: addresses of their domains go into ub<N>_dyn (dnsmasq does that itself only for answers from
+	// upstream, and only with nftset support)
+	let ubs = cfg ? filter(ublock_targets(cfg), (u) => length(u.doms)) : [];
+	let ubadd = {};
 	for (let line in split(txt, '\n')) {
 		let m = match(line, / ([0-9]+) ([0-9.]+)\/[0-9]+ query\[[A-Za-z0-9]+\] ([^ ]+) from /);
 		if (m) {
@@ -254,12 +258,25 @@ function read_dns(st, cfg) {
 		out += m[5] + '\t' + host_name(rtrim(nm, '.')) + '\n';
 		count++;
 		// dnsmasq only fills bypass_dyn for answers from upstream; cached answers are added here
-		if (length(doms) && !match(m[5], /^(0|127)\./) && bypass_match(rtrim(nm, '.'), doms))
+		if (match(m[5], /^(0|127)\./))
+			continue;
+		if (length(doms) && bypass_match(rtrim(nm, '.'), doms))
 			direct[m[5]] = true;
+		for (let u in ubs)
+			if (bypass_match(rtrim(nm, '.'), u.doms)) {
+				let k = 'ub' + u.idx + '_dyn';
+				if (!ubadd[k])
+					ubadd[k] = {};
+				ubadd[k][m[5]] = true;
+			}
 	}
-	let ips = keys(direct);
-	for (let i = 0; i < length(ips); i += 200)
-		system(NFT + " add element inet " + TBL + " bypass_dyn '{ " + join(', ', slice(ips, i, i + 200)) + " }' >/dev/null 2>&1");
+	let addto = (set, ips) => {
+		for (let i = 0; i < length(ips); i += 200)
+			system(NFT + " add element inet " + TBL + " " + set + " '{ " + join(', ', aslice(ips, i, i + 200)) + " }' >/dev/null 2>&1");
+	};
+	addto('bypass_dyn', keys(direct));
+	for (let k in keys(ubadd))
+		addto(k, keys(ubadd[k]));
 	if (count) {
 		let nf = open(AD + '/names.tsv', 'a');
 		if (nf) {
@@ -269,7 +286,7 @@ function read_dns(st, cfg) {
 		let s = stat(AD + '/names.tsv');
 		if (s && s.size > 700000) {
 			let lines = split(readfile(AD + '/names.tsv') || '', '\n');
-			writefile(AD + '/names.tsv', join('\n', slice(lines, -8000)) + '\n');
+			writefile(AD + '/names.tsv', join('\n', aslice(lines, -8000)) + '\n');
 		}
 	}
 	// keep the file small: dnsmasq runs in a jail (no rename + SIGUSR2 reopen) but appends (O_APPEND), so truncating is safe
@@ -532,8 +549,7 @@ function text_from(envfile, cmd) {
 
 // -> { nets: [ { dev, net } ] (client-side networks), self: { ip: true } (the router's own addresses) }
 function lan_info(cfg) {
-	let wan = cfg.main.wan_if;
-	wan = (type(wan) == 'array') ? wan : [ wan || 'wan' ];
+	let wan = wan_ifaces(cfg.main);
 	let r = { nets: [], self: {} };
 	for (let line in split(text_from('XGUARD_ADDRS', 'ip -4 -o addr show'), '\n')) {
 		let m = match(line, /^[0-9]+: +([^ @:]+)[^ ]* +inet ([0-9.]+)\/([0-9]+)/);
@@ -596,9 +612,9 @@ function update_known(st, cfg, fresh) {
 		writefile(AD + '/known', out);
 }
 
-// current members of bypass_dyn, to carry them over a ruleset reload
-function bypass_addresses() {
-	let t = nft_text('list set inet ' + TBL + ' bypass_dyn') || '';
+// current members of a dynamic set (bypass_dyn, ub<N>_dyn), to carry them over a ruleset reload
+function set_addresses(name) {
+	let t = nft_text('list set inet ' + TBL + ' ' + (name || 'bypass_dyn')) || '';
 	let i = index(t, 'elements = {');
 	let r = [];
 	if (i >= 0)
@@ -610,7 +626,12 @@ function bypass_addresses() {
 // everything a (re)loaded ruleset must start from
 function make_seeds(cfg, st) {
 	update_known(st, cfg, false);
-	return { users: st.users, clients: st.clients, dyn: bypass_addresses() };
+	// a ub<N>_dyn set only depends on its domain list: if a list changes, xguardd flushes the set after the reload
+	let ub = {};
+	for (let u in ublock_targets(cfg))
+		if (length(u.doms))
+			ub['ub' + u.idx + '_dyn'] = set_addresses('ub' + u.idx + '_dyn');
+	return { users: st.users, clients: st.clients, dyn: set_addresses('bypass_dyn'), ub: ub };
 }
 
 function write_map(qs) {
@@ -644,6 +665,11 @@ function reload_rules(cfg, st) {
 	return rc == 0;
 }
 
+// is the DNS query log needed without accounting? (xguardd turns it on under the same condition)
+function dns_watch(cfg) {
+	return length(bypass_split(cfg.bypass).domains) > 0 || length(cfg.ublocks) > 0;
+}
+
 // one pass; force = write the day file to flash now; returns the state
 function harvest(force) {
 	ensure_dirs();
@@ -659,6 +685,13 @@ function harvest(force) {
 		every = 600;
 
 	let live = cfg.main.enabled && (mget(cfg.main, 'accounting', '1') == '1');
+	if (!live) {
+		// accounting off: still watch the DNS log for the addresses of exempted / per-user blocked domains
+		if (cfg.main.enabled && dns_watch(cfg))
+			read_dns(st, cfg);
+		save_ram(st);
+		return st;
+	}
 	if (live) {
 		read_dns(st, cfg);
 		collect_sets(st, lan_info(cfg).self);

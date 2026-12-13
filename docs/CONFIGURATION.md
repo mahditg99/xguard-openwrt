@@ -15,17 +15,19 @@ The supervisor (`xguardd`) watches the file (and `/tmp/dhcp.leases`) and re-appl
 |---|---|---|
 | `enabled` | `0` | `1` activates the kill-switch, DNS hook and xray. With `0` nothing is blocked or proxied. |
 | `node` | *(empty)* | Preferred node (section name). Failover walks the other enabled nodes in file order. |
-| `source` (list) | – | Where the router fetches `xray.gz` from after each boot (`https://…/xray.gz`, `ssh://user@host[:port]/path/xray.gz`). `xray.gz.sha256` = sha256 of the **uncompressed** binary, at the same URL + `.sha256`. |
-| `bootstrap_dns` | `1.1.1.1 8.8.8.8` | Plain DNS servers used **directly** (not through the tunnel) only to resolve the host names of `source` entries while xray is not running yet. Change them if they are blocked on your network. |
-| `wan_if` (list) | `wan` | Interface(s) facing the internet; forwarded traffic from `vpn`/`block` interfaces towards them is dropped. |
+| `xray_storage` | `ram` | Where the xray binary lives: `ram` (`/tmp/xguard/xray`, downloaded after every boot, nothing written to flash), `flash` (`/usr/share/xguard/xray`, survives reboots and saves ~30 MB of RAM; falls back to RAM when flash is full), `system` (an existing binary, see `xray_path`; never downloaded, replaced or deleted by xguard). See [INSTALL §4](INSTALL.md#4-where-xray-lives-ram-flash-or-system). |
+| `xray_path` | `/usr/bin/xray` | The binary used with `xray_storage system` (e.g. from the `xray-core` package). |
+| `source` (list) | `github`, `feed` | Where the router downloads xray from, in order, forever: `github` (official release, latest; `github:vX.Y.Z` = that version), `feed` (the `xray-core` package of the router's feeds, binary only), `https://…/xray-{arch}.gz`, `ssh://user@host[:port]/path/xray-{arch}.gz`. `{arch}` = this router's Xray build (`xguardctl arch`). For `.gz` sources `<url>.sha256` = sha256 of the **uncompressed** binary. |
+| `bootstrap_dns` | `1.1.1.1 8.8.8.8` | Plain DNS servers used **directly** (not through the tunnel) only to resolve download hosts while xray is not running yet, after the WAN's own resolvers. Change them if they are blocked on your network. |
+| `wan_if` (list) | *(detected)* | Interface(s) facing the internet; forwarded traffic from `vpn`/`block` clients towards them is dropped. Not set = the networks of the firewall's masquerading zone(s) (WAN port, `pppoe-wan`, Wi‑Fi client uplink, …; `xguardctl wan` lists them), re-checked while running. |
 | `default_mode` | `direct` | Global policy for **every** client, including devices that are not listed anywhere: `direct` = nobody is proxied unless you mark an interface/device `vpn`; `vpn` = everybody (anything not coming from `wan_if`) is proxied and cut off when the tunnel is down, unless you mark an interface/device `direct`. `block` interfaces are always cut off. Access to the router itself (web UI, SSH, DNS, DHCP) is never affected. |
 | `dns_remote` | `tcp://1.1.1.1` | DNS server used **through the tunnel** (`tcp://` is required for SSH nodes). |
 | `dns_bypass` | *(empty = the WAN upstream resolver, else `bootstrap_dns`)* | Optional resolver (e.g. `178.22.122.100`) used **directly, outside the tunnel**, only for the domains in your `bypass` list (geo-DNS: local sites resolve to local IPs). Empty = those domains are resolved through the tunnel like everything else. |
 | `probe_url` | `https://www.gstatic.com/generate_204` | URL xray's observatory fetches through the tunnel to decide "alive". |
 | `probe_interval` | `10` | Seconds between probes. |
 | `fail_threshold` | `3` | Dead probes in a row before switching to the next node (`fail_threshold × probe_interval` seconds). |
-| `mem_limit` | `28` | `GOMEMLIMIT` for xray, MiB (soft limit; Go's GC works harder near it). |
-| `rss_kill` | `46` | If xray's RSS exceeds this (MiB) it is restarted; the kill-switch stays active meanwhile. |
+| `mem_limit` | *(by RAM)* | `GOMEMLIMIT` for xray, MiB (soft limit; Go's GC works harder near it). Not set = 28 / 64 / 128 / 256 for 128 / 256 / 512 MB / more RAM. |
+| `rss_kill` | *(by RAM)* | If xray's RSS exceeds this (MiB) it is restarted; the kill-switch stays active meanwhile. Not set = 46 / 110 / 200 / 400. |
 | `log_level` | `warning` | xray log level (`debug`, `info`, `warning`, `error`, `none`); the log is a tiny rotating file in RAM. |
 | `sniffing` | `0` | xray sniffing. Switched on **automatically** while your `bypass` list contains a domain; set `1` to force it on. Costs a little CPU/RAM. |
 | `block_quic` | `1` | Drop UDP/443 so browsers fall back to TCP (always on for SSH nodes). |
@@ -126,7 +128,31 @@ config block
 Destinations **nobody** may reach, VPN or direct; it wins over `config bypass`.
 - IPv4/CIDR: dropped by nftables for every client (access to the router itself is never affected).
 - Domains: dnsmasq answers "no such name" (`server=/domain/`) and xray refuses the sniffed name for tunnelled connections. A `direct` client that uses its own DNS (DoH) can get past a domain entry — block the addresses too. `keyword:` only works for tunnelled connections.
-- Works while xguard is enabled. The web UI has ready-made lists for Windows / Apple / Google Play / Xiaomi background downloads, and a **block** button next to every entry of the usage report.
+- Works while xguard is enabled. The web UI (tab *Blocking*) has ready-made lists for Windows / Apple / Google Play / Xiaomi background downloads, and **block for everybody / only this device** buttons next to every entry of the usage report.
+
+## `config ublock` — per-user blacklist
+
+```
+config ublock
+	option name 'kid'
+	option mac 'aa:bb:cc:dd:ee:ff'     # or: option ip '192.168.5.60'
+	option enabled '1'
+	list target 'instagram.com'        # domain + all sub-domains (also *.suffix / full:host)
+	list target 'keyword:game'         # tunnelled (VPN) connections only
+	list target '203.0.113.0/24'       # IPv4 or CIDR
+```
+Destinations only **this** client may not reach; everybody else is unaffected. Any number of users; the same site can be blocked for several users. The global `config block` wins over it, and it wins over `config bypass`.
+
+How it is enforced:
+| Entry | Mechanism |
+|---|---|
+| IPv4 / CIDR | nft set `ub<N>_ip`, dropped in prerouting for that client only (before the redirect to xray, so for VPN and direct traffic alike). |
+| Domain | The addresses the domain resolves to go into the nft set `ub<N>_dyn` (by dnsmasq-full's nftset the moment it answers; with plain dnsmasq from the DNS log within `acct_interval` seconds) and are dropped for that client only. DNS itself still answers — the connection is what is refused. |
+| Domain / `keyword:` for VPN traffic | Additionally an xray rule refuses the client's tunnelled connections by the sniffed TLS/HTTP name (`source` + `domain`), which also catches clients using their own DNS (DoH). |
+
+- Identify the client by **MAC** when it gets its address from DHCP (the IP may change); a MAC entry matches its packets directly and resolves its current addresses for the xray rule.
+- Caveats: a *direct* client with its own DNS (DoH/DoT) can reach a blocked domain unless you add its IPs; sites sharing a CDN address with a blocked domain are blocked for that user too; removing a domain from the list frees its addresses at once.
+- In the web UI: tab **Blocking** (per-user editor with quick lists: Instagram, TikTok, YouTube, Telegram, …), or **only this device** in the usage report (creates the user's entry automatically, by MAC when the DHCP lease is known).
 
 ## `config limit`
 
@@ -200,11 +226,14 @@ Limits and caveats:
 
 | Command | |
 |---|---|
-| `status` | Supervisor state (`status`, `node`, `alive`, `delay`, `rss_kb`, `avail_kb`, `restarts`, `xray_version`, …) |
+| `status` | Supervisor state (`status`, `node`, `alive`, `delay`, `rss_kb`, `avail_kb`, `restarts`, `xray_version`, `xray_storage`, `xray_where`, …) |
 | `logs` | Last lines of the `xguardd`, xray and ssh logs |
 | `restart` / `next` | Restart xray / switch to the next node |
-| `update-xray` | Drop the xray in RAM and fetch it again from `source` |
-| `push-xray [sha256]` | Read `xray.gz` from stdin into RAM (see [INSTALL.md](INSTALL.md)) |
+| `update-xray` | Drop the current xray binary and fetch it again from `source` (not with `xray_storage system`) |
+| `fetch-xray` | Download xray now into its configured place, also while xguard is disabled |
+| `push-xray [sha256]` | Read `xray-<arch>.gz` from stdin into the configured place (see [INSTALL.md](INSTALL.md)) |
+| `arch` | The Xray-core build this router needs (`arm64-v8a`, `mips32le`, …) |
+| `wan` | The interfaces treated as internet uplinks (configured or detected) |
 | `enable` / `disable` | Set `main.enabled` |
 | `usage [YYYYMMDD]` | Report as JSON: per client IP the bytes of both classes and per site; quota users |
 | `usage-reset [key]` | Zero the daily usage of one quota user (`ip:1.2.3.4`, `mac:aa:…`) or of all |

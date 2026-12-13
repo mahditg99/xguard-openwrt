@@ -23,8 +23,8 @@ If DNS is still broken afterwards, `xguardd unguard` restores dnsmasq's original
 
 | `status` | Meaning / what to do |
 |---|---|
-| `need-xray` | No xray in RAM and no `source` configured → [push it](INSTALL.md#5-put-xray-core-into-the-routers-ram) or add a source. |
-| `fetching-xray` | Downloading. If it never finishes: `xguardctl logs`, check the URL, that `xray.gz.sha256` exists next to it, the router clock, and `bootstrap_dns`. |
+| `need-xray` | No xray binary and no `source` configured, or `xray_storage system` and no binary at `xray_path` → [get xray onto the router](INSTALL.md#5-getting-xray-onto-the-router). |
+| `fetching-xray` | Downloading. If it never finishes: `logread \| grep xguard-fetch` shows why each source failed (GitHub blocked, package feed unreachable, checksum…). Add a reachable source, check the router clock and `bootstrap_dns`, or push xray from a PC. |
 | `no-node` | Enabled but no enabled node → add one in the UI. The kill-switch is already active. |
 | `starting` / `restarting` | Normal for a few seconds. |
 | `degraded` | xray runs but the tunnel does not pass traffic. VPN clients have **no** internet (by design). It retries forever and, with several nodes, moves to the next one after `fail_threshold × probe_interval` s. Check the node, the server, `probe_url`, the clock. |
@@ -44,10 +44,19 @@ By design all clients resolve through the tunnel. While xray is down DNS is down
 The router has no battery clock. xguard fixes the time from the HTTP `Date:` header of `time_hosts` (default `1.1.1.1`, port 80) before downloading xray and then hourly. If port 80 to those hosts is blocked, set `time_hosts` to something reachable, or `date -u -s "YYYY-MM-DD HH:MM:SS"` manually.
 
 **xray was killed again and again ("RSS … above … restarting").**
-Lower the load or raise `rss_kill`/`mem_limit` (defaults 46/28 MiB suit a 128 MB router). Check `free -m` and that zram is on (`cat /proc/swaps`). Fewer simultaneous connections, no sniffing, `log_level warning` help.
+Lower the load or raise `rss_kill`/`mem_limit` (by default they follow the router's RAM; `ubus call xguard status` shows the values in use). Check `free -m` and that zram is on (`cat /proc/swaps`). On a 128 MB router keep xray on flash (`xray_storage flash`) if there is room: that frees ~30 MB. Fewer simultaneous connections, no sniffing, `log_level warning` help.
+
+**The tunnel stays `degraded` with `xray_storage system` (or the `feed` source) but works with the GitHub build.**
+Package-feed xray versions can be older than what your server needs. Use `xray_storage ram`/`flash` with the `github` source or a mirror (`xguardctl update-xray`), or update the package.
+
+**"not enough flash space for xray, keeping it in RAM".**
+`xray_storage flash` needs ~25–35 MB free (`df -h /overlay`). xguard keeps running from RAM; free some space and switch the storage again, or choose `ram`.
+
+**A per-user block does not work for one device.**
+Check that the entry's IP/MAC is the device's current one (*Blocking* tab shows the matching DHCP lease), and that the device uses the router as DNS. Phones with "private Wi‑Fi address" use a different MAC per network. Without `dnsmasq-full` a domain block takes up to `acct_interval` seconds for direct traffic.
 
 **Slow.**
-The MT7621 has no AES acceleration. Prefer nodes without double encryption; Reality/Vision or chacha20-based ciphers are cheaper than AES-GCM in software. `top` shows whether xray saturates the CPU. Speed limits (policers) also cap speed deliberately.
+Throughput depends on the CPU: the MT7621 (4A Gigabit) has no AES acceleration (tens of Mbps); ARMv8 routers such as the AX3000T have it. Prefer nodes without double encryption; Reality/Vision or chacha20-based ciphers are cheaper than AES-GCM in software. `top` shows whether xray saturates the CPU. Speed limits (policers) also cap speed deliberately.
 
 **QUIC / UDP apps don't work.**
 `block_quic=1` drops UDP/443 on purpose. SSH nodes cannot carry UDP at all. VLESS/VMess/Trojan/SS nodes can (unless the server disallows it).
@@ -70,10 +79,10 @@ Check the device exception list (a `direct` device on that interface bypasses th
 ## Testing the kill-switch yourself
 
 ```sh
-touch /tmp/xguard/hold; killall xray     # a VPN client must now have NO internet at all
+touch /tmp/xguard/hold; xguardctl restart   # a VPN client must now have NO internet at all
 rm /tmp/xguard/hold                      # xray comes back, internet returns
 ```
 
 ## Reporting bugs
 
-Please include: router model, OpenWrt/xguard versions (`cat /etc/xguard.version`), `xguardctl status`, `xguardctl logs`, `nft list table inet xguard`, `free -m`. **Remove node links, passwords and UUIDs** from anything you paste.
+Please include: router model, OpenWrt/xguard versions, `xguardctl arch` (`cat /etc/xguard.version`), `xguardctl status`, `xguardctl logs`, `nft list table inet xguard`, `free -m`. **Remove node links, passwords and UUIDs** from anything you paste.

@@ -10,8 +10,15 @@
 //   gen.uc ifaces             print vpn interface names (for sysctl/ipv6 handling)
 //   gen.uc sources            print xray download sources, one per line
 //   gen.uc blockdns           print the blacklisted domains dnsmasq must refuse
+//   gen.uc nftsets            dnsmasq nftset groups: "G <set,set..> <domain> <domain>.." lines, then "S <set> <signature>"
+//   gen.uc wanifs             print the interfaces facing the internet (configured or detected), one per line
+//   gen.uc memlimits          print: <GOMEMLIMIT MiB> <RSS restart MiB>
+//   gen.uc arch               print the Xray-core build name for this CPU (arm64-v8a, mips32le, ...)
+//   gen.uc xraybin [storage]  print where the xray binary lives (storage: ram|flash|system, default: configured)
+//   gen.uc storage            print the configured xray storage
 
-import { load_config, ordered_nodes, node_by_id, gen_xray, gen_nft, gen_lockdown, parse_vars, bypass_split, local_dns, quota_targets } from './core.uc';
+import { load_config, ordered_nodes, node_by_id, gen_xray, gen_nft, gen_lockdown, parse_vars, bypass_split, local_dns, quota_targets,
+	nftset_groups, wan_ifaces, mem_limits, xray_arch, xray_bin, xray_storage } from './core.uc';
 import { seeds, write_map } from './acctlib.uc';
 import { stdin } from 'fs';
 
@@ -97,10 +104,39 @@ case 'blockdns': {
 	}
 	break;
 }
-case 'sources':
+case 'sources': {
+	// "{arch}" in a source is replaced by this router's Xray-core build name (one mirror for all router models)
+	let a = xray_arch();
 	for (let s in (type(cfg.main.source) == 'array' ? cfg.main.source : (cfg.main.source ? [ cfg.main.source ] : [])))
-		out(s + '\n');
+		out(replace(s, '{arch}', a) + '\n');
+	break;
+}
+case 'nftsets': {
+	let g = nftset_groups(cfg);
+	for (let x in g.groups)
+		out('G ' + join(',', x.sets) + ' ' + join(' ', x.doms) + '\n');
+	for (let k in sort(keys(g.sig)))
+		out('S ' + k + ' ' + g.sig[k] + '\n');
+	break;
+}
+case 'wanifs':
+	for (let w in wan_ifaces(cfg.main))
+		out(w + '\n');
+	break;
+case 'memlimits': {
+	let l = mem_limits(cfg.main);
+	out(sprintf('%d %d\n', l.limit, l.kill));
+	break;
+}
+case 'arch':
+	out(xray_arch() + '\n');
+	break;
+case 'xraybin':
+	out(xray_bin(cfg.main, ARGV[1]) + '\n');
+	break;
+case 'storage':
+	out(xray_storage(cfg.main) + '\n');
 	break;
 default:
-	die('usage: gen.uc xray|nft|lockdown|order|nodeinfo|vars|get|ifaces|sources|bypassdns');
+	die('usage: gen.uc xray|nft|lockdown|order|nodeinfo|vars|get|ifaces|sources|bypassdns|blockdns|nftsets|wanifs|memlimits|arch|xraybin|storage');
 }

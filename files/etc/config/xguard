@@ -23,9 +23,18 @@ config main 'main'
 	option probe_interval '10'
 	# consecutive dead probes before switching to the next node
 	option fail_threshold '3'
-	# Go soft memory limit for xray (MiB) and hard RSS limit before a restart (MiB)
-	option mem_limit '28'
-	option rss_kill '46'
+	# Go soft memory limit for xray (MiB) and hard RSS limit before a restart (MiB).
+	# Not set = sized from the router's RAM (128 MB: 28/46, 256 MB: 64/110, 512 MB: 128/200, more: 256/400)
+	# option mem_limit '28'
+	# option rss_kill '46'
+	# where the xray binary lives:
+	#   ram    tmpfs, downloaded again after every boot, nothing written to flash (default; needs ~35 MB of RAM)
+	#   flash  the router's own storage (/usr/share/xguard/xray): survives reboots and saves that RAM; needs ~30-35 MB
+	#          free flash. When flash is too full xguard keeps it in RAM and says so in the status.
+	#   system an existing binary, e.g. from the xray-core package (option xray_path, default /usr/bin/xray);
+	#          xguard never downloads or deletes it
+	option xray_storage 'ram'
+	# option xray_path '/usr/bin/xray'
 	# enable xray sniffing; switched on automatically when `config bypass` contains a domain
 	option sniffing '0'
 	# optional resolver used outside the tunnel for the bypass domains only (e.g. 178.22.122.100)
@@ -33,12 +42,18 @@ config main 'main'
 	# plain DNS used directly (not via the tunnel) only to resolve the host names of `source` entries
 	# while xray is not running yet
 	option bootstrap_dns '1.1.1.1 8.8.8.8'
-	# interfaces facing the internet (traffic from vpn interfaces to these is dropped = kill-switch)
-	list wan_if 'wan'
-	# where the router downloads xray from (tried in order, forever):
-	#   https://host/path/xray.gz      (+ xray.gz.sha256 next to it, sha256 of the *uncompressed* binary)
-	#   ssh://user@host[:port]/xray.gz (OpenSSH, key /etc/xguard/id_ed25519)
-	# list source 'https://example.com/xguard/xray.gz'
+	# interfaces facing the internet (traffic from vpn interfaces to these is dropped = kill-switch).
+	# Not set = detected: the networks of the firewall's masquerading zone (wan, wwan, pppoe-wan, ...).
+	# `xguardctl wan` shows what is used.
+	# list wan_if 'wan'
+	# where the router downloads xray from (tried in order, forever). {arch} = this router's build (xguardctl arch):
+	#   github                         official Xray-core release from GitHub (latest; or github:v26.1.1); needs unzip
+	#   feed                           the xray-core package of the router's OpenWrt feed (when GitHub is blocked;
+	#                                  only the binary is used, the version may be older)
+	#   https://host/path/xray-{arch}.gz      (+ .sha256 next to it, sha256 of the *uncompressed* binary)
+	#   ssh://user@host[:port]/path/xray-{arch}.gz (OpenSSH, key /etc/xguard/id_ed25519)
+	list source 'github'
+	list source 'feed'
 
 # config node 'n1'
 #	option name 'My VLESS'
@@ -78,6 +93,13 @@ config main 'main'
 # config block                          # nobody may reach these (domains, IPv4, CIDR)
 #	list target 'windowsupdate.com'
 #	list target '203.0.113.5'
+
+# config ublock                         # only this user may not reach these (everybody else can)
+#	option name 'kid'
+#	option ip '192.168.5.60'           # or: option mac 'aa:bb:cc:dd:ee:ff'
+#	option enabled '1'
+#	list target 'instagram.com'        # domain (+sub-domains), full:host, keyword:word (VPN traffic only), IPv4, CIDR
+#	list target '203.0.113.0/24'
 
 # config limit
 #	option name 'kid'

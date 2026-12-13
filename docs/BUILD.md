@@ -5,75 +5,91 @@
 ## Repository layout
 
 ```
-files/    root-filesystem overlay baked into the image (what runs on the router)
-tools/    build-xray.{sh,ps1}  build-image.sh  build-ipk.sh  build-release.sh  push-xray.ps1  mirror/
-tests/    sim-supervisor.sh (sandbox simulation)  xguard.sample (example config)
+files/    package payload: exactly what is installed on the router (shell, ucode, web UI) - architecture independent
+tools/    build-ipk.sh  build-apk.sh  stage-files.sh  pkg-*.sh  install.sh  build-release.sh
+          build-xray.{sh,ps1}  push-xray.ps1  mirror/
+tests/    test-features.sh  test-acct.sh  sim-supervisor.sh  xguard.sample (example config)
 docs/     this documentation (English + Persian)
-.github/  workflows: ci (syntax checks), release (builds and publishes a Release on a tag)
+.github/  workflows: ci (syntax + all test suites on OpenWrt 22.03/23.05/24.10/25.12), release (on a tag)
 ```
 
-## Publishing a release on GitHub (what the maintainer does)
+xguard is shell + ucode + HTML only, so **one** package serves every router and CPU. Only xray-core is per CPU, and the router downloads that itself.
 
-1. Create the repository, push the code (`main`). When committing from **Windows**, keep the scripts executable for Linux users: after `git add -A` run
-   `git update-index --chmod=+x tools/*.sh tools/mirror/*.sh tests/*.sh files/usr/sbin/xguardd files/usr/sbin/xguardctl files/usr/libexec/xguard/fetch files/etc/init.d/xguard files/etc/uci-defaults/90-xguard`
-   (the release scripts also work as `bash tools/…` and set the modes inside the image themselves).
-2. Create a tag and push it:
+## Publishing a release on GitHub
+
+1. When committing from **Windows**, keep the scripts executable for Linux users: after `git add -A` run
+   `git update-index --chmod=+x tools/*.sh tools/mirror/*.sh tests/*.sh files/usr/sbin/* files/usr/libexec/xguard/fetch files/etc/init.d/xguard files/etc/uci-defaults/90-xguard`
+2. Tag and push:
    ```sh
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v2.0.0
+   git push origin v2.0.0
    ```
-3. The **release** workflow builds the image and `xray.gz` on a GitHub runner and creates the Release with:
-   `xguard-<tag>-openwrt-<ver>-xiaomi_mi-router-4a-gigabit-sysupgrade.bin`, `xguard_<ver>-1_all.ipk`, `xray.gz`, `xray.gz.sha256`, `xray.version`, `xguard-<tag>-package-manifest.txt`, `SHA256SUMS`.
-   Tags starting with `v0.` are marked *pre-release*.
-4. Rebuild with other versions without a tag: *Actions → release → Run workflow* (inputs: `tag`, `openwrt`, `xray`).
+3. The **release** workflow builds and publishes:
+   | Asset | |
+   |---|---|
+   | `xguard_<ver>-1_all.ipk` | OpenWrt 22.03 / 23.05 / 24.10 (opkg) |
+   | `xguard-<ver>-r1.apk` | OpenWrt 25.12+ (apk; unsigned → `apk add --allow-untrusted`) |
+   | `install.sh` | the installer, with this repository and tag filled in |
+   | `xray-<arch>.gz`, `.sha256`, `xray.version` | official Xray-core for mips32le, mips32, arm64-v8a, arm32-v7a, 64 — for mirrors and `push-xray` |
+   | `SHA256SUMS` | |
 
-Defaults (OpenWrt `24.10.8`, Xray-core `v26.11.9`) are set in `.github/workflows/release.yml` and `tools/build-release.sh`. Bump them deliberately: a new Xray-core version should be checked with `xray run -test` against the generated configs (see below).
-
-Release notes pick up the repository name from `$GITHUB_REPOSITORY` automatically. Review `LICENSE` (MIT by default) and `NOTICE.md` before the first release.
+   Tags starting with `v0.` or containing `-rc` are marked *pre-release*. *Actions → release → Run workflow* rebuilds without a tag (inputs `tag`, `xray`).
 
 ## Building locally
 
-### xray.gz
-
 ```sh
-tools/build-xray.sh v26.11.9            # Linux/macOS/Git Bash → dist/xray.gz (+ .sha256, .version)
-powershell -File tools\build-xray.ps1   # Windows equivalent
+tools/build-ipk.sh v2.0.0 release        # bash, GNU tar, gzip
+tools/build-apk.sh v2.0.0 release        # needs apk-tools 3 ("apk mkpkg"), else runs it in an alpine:3.23 container (docker)
+tools/build-release.sh v2.0.0 owner/repo # everything above + install.sh + xray files (XRAY=0 skips those)
 ```
-Downloads the official `Xray-linux-mips32le.zip`, verifies it against the project's `.dgst`, extracts `xray_softfloat` (the MT7621 userland is soft-float), writes `xray.gz` and the sha256 of the **uncompressed** binary.
+Works on Linux and under Git Bash on Windows (with Docker Desktop for the apk). OpenWrt's own `apk` binary is built without `mkpkg`; Alpine's apk-tools 3 has it.
 
-### Firmware image
+What goes into both packages:
+- the payload of `files/` (`tools/stage-files.sh` sets the modes and stamps the version),
+- the dependency list of `tools/pkg-meta.sh`,
+- post-install / pre-remove scripts: OpenWrt's `default_postinst` / `default_prerm` (enable + start the init script, run `uci-defaults`) plus `tools/pkg-postinst.sh` / `pkg-prerm.sh`. The apk additionally carries `/lib/apk/packages/xguard.list` and `.conffiles`, as OpenWrt's own apk packages do.
 
-Needs x86_64 Linux with: `make zstd rsync xz-utils file wget gawk perl patch bzip2 python3 unzip curl` (about 1.2 GB of disk while building).
+`dnsmasq-full` is deliberately not a dependency: it conflicts with the preinstalled `dnsmasq`, which would make a plain `opkg install` fail. `install.sh` swaps it.
+
+### xray files (optional)
 
 ```sh
-tools/build-release.sh v0.1.0 24.10.8       # everything, into ./release
-# or only the image (expects tools/xguard-files.tar = tar of files/):
-tar cf tools/xguard-files.tar -C files . && tools/build-image.sh 24.10.8
+tools/build-xray.sh v26.11.9 dist                          # all CPUs  -> dist/xray-<arch>.gz (+ .sha256)
+ARCHES="arm64-v8a mips32le" tools/build-xray.sh latest dist
+powershell -File tools\build-xray.ps1 -Arch arm64-v8a      # Windows, one CPU
 ```
-`build-image.sh` downloads the official ImageBuilder, removes `ppp`, `ppp-mod-pppoe`, `odhcp6c`, `odhcpd-ipv6only`, adds the packages listed in the script and overlays `files/`. On Windows use WSL or a Linux VM/server.
+Each official zip is verified against the project's `.dgst`; for 32-bit MIPS the soft-float binary is taken (OpenWrt's MIPS userland is soft-float).
 
-## Tests you can run
+## Tests
+
+All three suites run the **real** ucode generators / supervisor in a sandbox under `/tmp` with stubbed `nft`, `ip`, `uci`; they never touch the network configuration. Run them on a router, or on a PC in OpenWrt's rootfs containers (that is what CI does):
 
 ```sh
-sh -n files/usr/sbin/xguardd          # syntax of every shell script (CI does all of them)
-tests/sim-supervisor.sh               # needs a router (or any OpenWrt/ucode box): see the header of the file
+for v in 22.03.7 23.05.5 24.10.4 25.12.0; do
+  docker run --rm -v "$PWD:/x:ro" openwrt/rootfs:x86-64-$v sh -c '
+    mkdir -p /var/lock /tmp/xgsim/lib /tmp/xgacct/lib /tmp/xgfeat/lib
+    for d in xgsim xgacct xgfeat; do cp /x/files/usr/lib/xguard/* /tmp/$d/lib/; done
+    cp /x/files/usr/sbin/xguardd /tmp/xgsim/lib/
+    sh /x/tests/test-features.sh; sh /x/tests/test-acct.sh; sh /x/tests/sim-supervisor.sh'
+done
 ```
-`sim-supervisor.sh` runs the real `xguardd`, `core.uc`, `gen.uc` in a sandbox under `/tmp/xgsim` with stubbed `nft`, `ip`, `uci`, `nc`, `date`, `uclient-fetch` and a fake xray — it never touches the network configuration.
 
-Validate generated xray configs with the real binary (any platform):
+| Suite | Covers |
+|---|---|
+| `test-features.sh` | per-user blacklists (nft, xray, dnsmasq nftset grouping), xray storage paths, CPU → Xray build mapping, WAN detection, memory sizing |
+| `test-acct.sh` | accounting, quotas, reports, persistence |
+| `sim-supervisor.sh` | supervisor: guard, failover, crash restart, hold/update, disable |
+
+Validate generated xray configs with a real binary:
 ```sh
-XGUARD_CONFDIR=<dir containing a file named "xguard"> ucode files/usr/lib/xguard/gen.uc xray <node-id> > cfg.json   # on a box with ucode
+XGUARD_CONFDIR=<dir with a file named "xguard"> ucode files/usr/lib/xguard/gen.uc xray <node-id> > cfg.json
 xray run -test -c cfg.json
 ```
-`tests/xguard.sample` is an example `/etc/config/xguard` with one node of every kind.
 
-## Other boards
+## Compatibility notes (for contributors)
 
-Only `xiaomi_mi-router-4a-gigabit` is built and tested. For another MT7621 board with ≥128 MB RAM change `PROFILE` in `tools/build-image.sh` (list: `make info` inside the ImageBuilder) and make sure that the target is `ramips/mt7621`. Another CPU architecture needs the matching ImageBuilder **and** the matching Xray-core zip (`build-xray.sh` hard-codes `mips32le` / `xray_softfloat`). Less RAM than 128 MB is not recommended; flash space must also hold the image (the 4A's partition is 14.5 MB; the image uses ≈ 8.3 MB).
-
-## How the pieces fit (for contributors)
-
-- `gen.uc xray|nft|lockdown|…` (ucode) turns `/etc/config/xguard` into the xray JSON config and the nftables ruleset; `links.uc` parses share links.
-- `xguardd` (POSIX sh, busybox ash) is the supervisor; `files/etc/init.d/xguard` (procd) starts it with unlimited respawn. Busybox on this target has **no** `pkill`, `nc -w`, fractional `sleep`, `unzip`; `kill -0` succeeds on zombies — use `pid_alive`.
-- ucode modules use `export { … };` lists and relative imports (`./core.uc`).
-- The web UI is a single static file talking to `rpcd` (`xguard.uc` plugin) through `/ubus`.
+- **ucode 2022 (OpenWrt 22.03)**: `cursor.foreach()` does not load the package — always use `xg_cursor()` from `core.uc` (calls `load()`); there is no `slice()` builtin — use `aslice()`; `json(null)` throws. Functions must be declared before the functions that call them (no hoisting).
+- **xray config**: outbounds are generated in the classic `vnext` / `servers` form (`compat_outbound()` in `core.uc`), which every xray version reads; the flat form is only used internally (link parser, web UI).
+- **busybox** has no `pkill`, `nc -w`, `unzip`, fractional `sleep`; `kill -0` succeeds on zombies — use `pid_alive`. `pgrep -f` patterns must not match the caller's own command line.
+- **uclient-fetch** reports a failed name lookup as "Operation not permitted". While xguard is enabled the router resolves through the tunnel; the fetcher adds per-domain upstreams through dnsmasq's servers file (`/tmp/xguard/dnsmasq.servers`) for the duration of a download.
+- `gen.uc xray|nft|lockdown|nftsets|wanifs|arch|xraybin|…` turns `/etc/config/xguard` into the xray JSON and the nftables ruleset; `links.uc` parses share links; `acctlib.uc` does the accounting; the web UI is one static file talking to the `rpcd` plugin `xguard.uc` through `/ubus`.

@@ -6,22 +6,23 @@
 import { cursor } from 'uci';
 import { readfile, writefile, lsdir, stat, popen } from 'fs';
 import { parse_link } from '/usr/lib/xguard/links.uc';
-import { load_config, classify_bypass } from '/usr/lib/xguard/core.uc';
+import { load_config, classify_bypass, xg_cursor, xray_bin, xray_storage, xray_arch, wan_ifaces, mem_limits, aslice } from '/usr/lib/xguard/core.uc';
 import { report } from '/usr/lib/xguard/acctlib.uc';
 
 const RUN = '/tmp/xguard';
 
 function cur() {
-	let dir = getenv('XGUARD_CONFDIR');	// test hook
-	return dir ? cursor(dir, dir + '/.save') : cursor();
+	return xg_cursor();
 }
 const MAIN_KEYS = [
 	'enabled', 'node', 'log_level', 'dns_remote', 'probe_url', 'probe_interval', 'fail_threshold',
 	'mem_limit', 'rss_kill', 'sniffing', 'block_quic', 'dns_bypass', 'default_mode',
 	'accounting', 'reset_time', 'tz_offset', 'acct_days',
-	'def_wl_mb', 'def_wl_kbps', 'def_vpn_mb', 'def_vpn_kbps'
+	'def_wl_mb', 'def_wl_kbps', 'def_vpn_mb', 'def_vpn_kbps', 'xray_storage', 'xray_path'
 ];
 const QUOTA_KEYS = [ 'name', 'ip', 'mac', 'wl_mb', 'wl_kbps', 'vpn_mb', 'vpn_kbps' ];
+const RE_MAC = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
+const RE_IP4 = /^[0-9]{1,3}(\.[0-9]{1,3}){3}(\/[0-9]{1,2})?$/;
 const MAIN_LISTS = [ 'source', 'wan_if' ];
 const NODE_TYPES = [ 'link', 'json', 'ssh' ];
 const IFACE_MODES = [ 'vpn', 'direct', 'block' ];
@@ -51,6 +52,23 @@ function meminfo() {
 	return r;
 }
 
+function sh_out(cmd) {
+	let p = popen(cmd + ' 2>/dev/null', 'r');
+	if (!p)
+		return '';
+	let t = p.read('all') || '';
+	p.close();
+	return trim(t);
+}
+
+// free kB on the file system that holds (or would hold) path
+function free_kb(path) {
+	while (path != '/' && path != '' && !stat(path))
+		path = replace(path, /\/[^\/]*$/, '') || '/';
+	let f = match(sh_out("df -k '" + path + "' | awk 'NR > 1 { v = $(NF - 2) } END { print v }'"), /^[0-9]+$/);
+	return f ? int(f[0]) : -1;
+}
+
 function status() {
 	let st = kv(RUN + '/state');
 	let mi = meminfo();
@@ -58,10 +76,15 @@ function status() {
 	let nodes = [];
 	for (let n in cfg.nodes)
 		push(nodes, { id: n['.name'], name: n.name || n['.name'], type: n.type || 'link' });
-	let xray = stat(RUN + '/xray');
+	let storage = xray_storage(cfg.main);
+	let bin = (st.xray_bin && st.xray_storage == storage) ? st.xray_bin : xray_bin(cfg.main);
+	let flash_bin = xray_bin(cfg.main, 'flash');
+	let rel = kv('/etc/openwrt_release');
+	let lim = mem_limits(cfg.main);
+	let xray = stat(bin);
 	if (xray) {
 		// the state file is stale while the supervisor is idle, so ask the binary itself
-		let p = popen(RUN + '/xray version 2>/dev/null | head -n1');
+		let p = popen("'" + bin + "' version 2>/dev/null | head -n1");
 		if (p) {
 			let v = trim(p.read('all') || '');
 			p.close();
@@ -77,6 +100,19 @@ function status() {
 		nodes: nodes,
 		xray_present: (xray != null),
 		xray_size: xray ? xray.size : 0,
+		xray_bin: bin,
+		xray_storage: storage,
+		xray_where: st.xray_where || storage,
+		xray_arch: xray_arch(),
+		system_xray: stat(cfg.main.xray_path || '/usr/bin/xray') ? (cfg.main.xray_path || '/usr/bin/xray') : '',
+		flash_free_kb: free_kb(replace(flash_bin, /\/[^\/]*$/, '')),
+		tmp_free_kb: free_kb('/tmp'),
+		wan_detected: wan_ifaces({}),
+		wan_used: wan_ifaces(cfg.main),
+		dnsmasq_nftset: (index(sh_out('dnsmasq --version | head -n2'), 'nftset') >= 0 && index(sh_out('dnsmasq --version | head -n2'), 'no-nftset') < 0),
+		mem_limit: lim.limit, rss_kill: lim.kill,
+		openwrt: trim(replace(rel.DISTRIB_DESCRIPTION || '', /'/g, '')),
+		board: trim(readfile('/tmp/sysinfo/model') || ''),
 		mem_total_kb: mi.MemTotal || 0,
 		mem_avail_kb: mi.MemAvailable || 0,
 		swap_total_kb: mi.SwapTotal || 0,
@@ -89,7 +125,7 @@ function status() {
 
 function get_config() {
 	let c = cur();
-	let out = { main: {}, nodes: [], ifaces: [], devices: [], bypass: [], block: [], limits: [], quotas: [] };
+	let out = { main: {}, nodes: [], ifaces: [], devices: [], bypass: [], block: [], limits: [], quotas: [], ublocks: [] };
 	c.foreach('xguard', 'main', (s) => {
 		for (let k in MAIN_KEYS)
 			if (s[k] != null)
@@ -122,6 +158,10 @@ function get_config() {
 		for (let k in QUOTA_KEYS)
 			q[k] = s[k] || '';
 		push(out.quotas, q);
+	});
+	c.foreach('xguard', 'ublock', (s) => {
+		push(out.ublocks, { name: s.name || '', ip: s.ip || '', mac: s.mac || '', enabled: s.enabled != '0',
+			target: (type(s.target) == 'array') ? s.target : (s.target ? [ s.target ] : []) });
 	});
 	return out;
 }
@@ -192,14 +232,35 @@ function save_config(req) {
 			die('default_mode must be vpn or direct');
 		if (d.main && d.main.dns_bypass && !match(trim('' + d.main.dns_bypass), /^[A-Za-z0-9.:\/_-]+$/))
 			die('bad dns_bypass: ' + d.main.dns_bypass);
+		if (d.main && d.main.xray_storage && !(d.main.xray_storage in [ 'ram', 'flash', 'system' ]))
+			die('xray_storage must be ram, flash or system');
+		if (d.main && d.main.xray_path && !match('' + d.main.xray_path, /^\/[A-Za-z0-9._\/-]+$/))
+			die('xray_path must be an absolute path');
+		for (let k in [ 'mem_limit', 'rss_kill' ])
+			if (d.main && d.main[k] != null && d.main[k] !== '' && !match('' + d.main[k], /^[0-9]{1,5}$/))
+				die(k + ' must be a whole number of MiB (empty = automatic)');
+		for (let w in ((d.main && type(d.main.wan_if) == 'array') ? d.main.wan_if : []))
+			if (!match(w, /^[A-Za-z0-9_.@:+-]{1,15}$/))
+				die('bad WAN interface: ' + w);
+		for (let u in (d.ublocks || [])) {
+			if (!match(u.mac || '', RE_MAC) && !match(u.ip || '', RE_IP4))
+				die('blocked user "' + (u.name || '?') + '" needs a valid IP or MAC');
+			for (let t in (type(u.target) == 'array' ? u.target : []))
+				if (!classify_bypass(t))
+					die('blocked user "' + (u.name || '?') + '": bad entry ' + t + ' (IPv4/CIDR or a domain such as example.com)');
+		}
 
 		let c = cur();
 		if (!c.get('xguard', 'main'))
 			c.set('xguard', 'main', 'main');
 
 		for (let k in MAIN_KEYS)
-			if (d.main && d.main[k] != null)
-				c.set('xguard', 'main', k, '' + d.main[k]);
+			if (d.main && d.main[k] != null) {
+				if (d.main[k] === '')
+					c.delete('xguard', 'main', k);	// empty = default (e.g. automatic memory limits)
+				else
+					c.set('xguard', 'main', k, '' + d.main[k]);
+			}
 		for (let k in MAIN_LISTS) {
 			if (d.main && type(d.main[k]) == 'array') {
 				if (length(d.main[k]))
@@ -285,6 +346,22 @@ function save_config(req) {
 				}
 			}
 		}
+		if (d.ublocks != null) {
+			clean_sections(c, 'ublock');
+			for (let u in d.ublocks) {
+				let tg = filter(type(u.target) == 'array' ? u.target : [], (x) => x != '');
+				let id = c.add('xguard', 'ublock');
+				if (u.name)
+					c.set('xguard', id, 'name', '' + u.name);
+				if (u.mac)
+					c.set('xguard', id, 'mac', lc('' + u.mac));
+				else
+					c.set('xguard', id, 'ip', '' + u.ip);
+				c.set('xguard', id, 'enabled', (u.enabled === false) ? '0' : '1');
+				if (length(tg))
+					c.set('xguard', id, 'target', tg);
+			}
+		}
 		c.save('xguard');
 		c.commit('xguard');
 	} catch (e) {
@@ -296,7 +373,7 @@ function save_config(req) {
 function sh_read(path, lines) {
 	let t = readfile(path) || '';
 	let a = split(t, '\n');
-	return join('\n', slice(a, -lines));
+	return join('\n', aslice(a, -lines));
 }
 
 const methods = {

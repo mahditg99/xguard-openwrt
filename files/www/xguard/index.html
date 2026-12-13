@@ -128,16 +128,18 @@ function say(t, bad) {
 
 // ---- state ----------------------------------------------------------------
 let cfg = null, st = null, dev = null, tab = 'status', dirty = false, editing = -1;
-const TABS = [['status', 'وضعیت'], ['usage', 'مصرف'], ['nodes', 'نودها'], ['net', 'شبکه و دستگاه‌ها'], ['limits', 'محدودیت و سهمیه'], ['settings', 'تنظیمات'], ['logs', 'لاگ']];
+const TABS = [['status', 'وضعیت'], ['usage', 'مصرف'], ['nodes', 'نودها'], ['net', 'شبکه و دستگاه‌ها'], ['block', 'مسدودسازی'], ['limits', 'محدودیت و سهمیه'], ['settings', 'تنظیمات'], ['logs', 'لاگ']];
 const fmt = n => { n = +n || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 1 : 0) + ' ' + u[i]; };
 const kb = n => fmt((+n || 0) * 1024);
 const dur = s => { s = +s || 0; const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + 'd ' : '') + (hh ? hh + 'h ' : '') + m + 'm'; };
+const STORE_FA = { ram: 'RAM', flash: 'حافظهٔ فلش', system: 'سیستم (بستهٔ xray-core)' };
 const STATUS_FA = { running: 'متصل', degraded: 'قطع (kill-switch فعال)', starting: 'در حال اتصال', restarting: 'ری‌استارت', disabled: 'غیرفعال', 'fetching-xray': 'دانلود xray', 'need-xray': 'xray موجود نیست', 'no-node': 'نود ندارد', updating: 'به‌روزرسانی xray', error: 'خطا' };
 
 async function load() {
   [cfg, st, dev] = await Promise.all([xg('get_config'), xg('status'), xg('devices')]);
   cfg.quotas = cfg.quotas || [];
   cfg.block = cfg.block || [];
+  cfg.ublocks = cfg.ublocks || [];
   $('#enabled').checked = cfg.main.enabled === '1';
   editing = -1;
   paintHead(); render();
@@ -173,7 +175,7 @@ function drawNav() {
 }
 function render() {
   const m = $('#main'); m.innerHTML = '';
-  ({ status: vStatus, usage: vUsage, nodes: vNodes, net: vNet, limits: vLimits, settings: vSettings, logs: vLogs })[tab](m);
+  ({ status: vStatus, usage: vUsage, nodes: vNodes, net: vNet, block: vBlock, limits: vLimits, settings: vSettings, logs: vLogs })[tab](m);
 }
 const saveBar = () => h('div', { class: 'row' }, h('button', { class: 'b', onclick: () => save() }, 'ذخیره و اعمال'));
 
@@ -192,7 +194,10 @@ function vStatus(m) {
     cell('RAM در دسترس', kb(st.mem_avail_kb) + ' / ' + kb(st.mem_total_kb)),
     cell('zram swap آزاد', st.swap_total_kb ? kb(st.swap_free_kb) + ' / ' + kb(st.swap_total_kb) : 'غیرفعال'),
     cell('نسخهٔ xray', (s.xray_version || '—').replace(/\s*\(.*$/, '')),
-    cell('load', st.loadavg.split(' ').slice(0, 3).join(' '))
+    cell('محل xray', (STORE_FA[st.xray_where] || st.xray_where) + (st.xray_where !== st.xray_storage ? ' (فلش جا نداشت)' : '')),
+    cell('load', st.loadavg.split(' ').slice(0, 3).join(' ')),
+    cell('روتر', (st.board || '—') + (st.xray_arch ? ' · ' + st.xray_arch : '')),
+    cell('OpenWrt', st.openwrt || '—')
   ), s.msg ? h('p', { class: 'hint', style: 'color:var(--warn)' }, s.msg) : null));
   m.append(h('div', { class: 'card' },
     h('div', { class: 'row' },
@@ -456,7 +461,54 @@ function vNet(m) {
   m.append(h('div', { class: 'card' }, h('b', {}, 'مقصدهایی که از VPN رد نمی‌شوند (IP، CIDR یا دامنه؛ هر خط یکی)'),
     h('p', { class: 'hint' }, 'شبکه‌های خصوصی (192.168/16، 10/8، …) همیشه مستقیم‌اند. IP یا CIDR (مثل 203.0.113.0/24) مستقیماً با nftables مستثنا می‌شود و حتی اگر xray خاموش باشد باز می‌ماند. دامنه (مثل example.ir، همراه همهٔ زیردامنه‌ها؛ برای همهٔ سایت‌های یک پسوند بنویسید *.ir؛ یا full:www.example.ir و keyword:bank) با قانون مسیریابی xray مستقیم می‌شود: sniffing خودکار روشن می‌شود و با خاموش بودن xray این دامنه‌ها هم مثل بقیه قطع می‌شوند (kill-switch). geosite: پشتیبانی نمی‌شود.'),
     h('textarea', { onchange: e => { cfg.bypass = e.target.value.split(/\s+/).filter(Boolean); } }, cfg.bypass.join('\n')), saveBar()));
+}
+
+// ---- blocking: for everybody (blacklist) and per user ----------------------------------------------------------
+function vBlock(m) {
   m.append(blockCard());
+  m.append(ublockCard());
+}
+
+const PRESETS = ['آپدیت ویندوز', 'آپدیت Apple', 'دانلود Google Play / Chrome', 'آپدیت شیائومی'];
+const SOCIAL = ['Instagram', 'TikTok', 'YouTube', 'Telegram', 'WhatsApp', 'Facebook / Meta', 'X / Twitter', 'Netflix'];
+const leaseName = l => (l && l.name && l.name !== '*') ? l.name : '';
+// the per-user entry of a client: by IP, or by the MAC its DHCP lease has
+function ublockFor(ip) {
+  const l = leaseOf(ip);
+  return (cfg.ublocks || []).find(u => (u.ip && u.ip === ip) || (l && u.mac && u.mac.toLowerCase() === l.mac.toLowerCase()));
+}
+
+function ublockCard() {
+  cfg.ublocks = cfg.ublocks || [];
+  const dl = h('datalist', { id: 'ublist' }, (dev.leases || []).flatMap(l => [h('option', { value: l.mac }, `${leaseName(l)} ${l.ip}`), h('option', { value: l.ip }, leaseName(l))]));
+  const box = h('div');
+  cfg.ublocks.forEach((u, i) => {
+    u.target = u.target || [];
+    const ta = h('textarea', { placeholder: 'instagram.com\n*.tiktok.com\n203.0.113.0/24', style: 'min-height:4.5rem', onchange: e => { u.target = e.target.value.split(/\s+/).filter(Boolean); } }, u.target.join('\n'));
+    const add = name => h('button', { class: 'b sec', style: 'padding:.1rem .6rem;font-size:.8rem', onclick: () => {
+      for (const d of appDomains(name)) if (!u.target.includes(d)) u.target.push(d);
+      ta.value = u.target.join('\n'); say('«' + name + '» اضافه شد؛ «ذخیره و اعمال» را بزنید');
+    } }, '+ ' + name);
+    const l = (dev.leases || []).find(x => x.ip === u.ip || (u.mac && x.mac.toLowerCase() === u.mac.toLowerCase()));
+    box.append(h('div', { class: 'sect' },
+      h('div', { class: 'row' },
+        h('input', { value: u.name || '', placeholder: 'نام', style: 'width:8rem', onchange: e => { u.name = e.target.value; } }),
+        h('input', { class: 'ltr', list: 'ublist', placeholder: 'IP یا MAC دستگاه', style: 'width:12rem', value: u.mac || u.ip || '',
+          onchange: e => { const v = e.target.value.trim(); if (v.includes(':')) { u.mac = v; u.ip = ''; } else { u.ip = v; u.mac = ''; } } }),
+        l ? h('span', { class: 'hint mono' }, leaseName(l) + ' ' + l.ip) : null,
+        h('label', {}, h('input', { type: 'checkbox', checked: u.enabled !== false, onchange: e => { u.enabled = e.target.checked; } }), ' فعال'),
+        h('span', { style: 'flex:1' }),
+        h('button', { class: 'b del', onclick: () => { if (confirm('این کاربر از لیست حذف شود؟')) { cfg.ublocks.splice(i, 1); render(); } } }, 'حذف')),
+      ta,
+      h('div', { class: 'row' }, [...SOCIAL, ...PRESETS].map(add))));
+  });
+  const warn = st.dnsmasq_nftset ? null : h('p', { class: 'hint', style: 'color:var(--warn)' },
+    'dnsmasq این روتر nftset ندارد (dnsmasq-full نسخهٔ ۲.۸۷ به بالا لازم است)؛ مسدودسازی دامنه برای ترافیک مستقیم با چند ثانیه تأخیر (از روی لاگ DNS) اعمال می‌شود. برای ترافیک VPN بلافاصله است.');
+  return h('div', { class: 'card' }, h('b', {}, 'مسدودسازی برای هر کاربر (فقط برای همان دستگاه)'),
+    h('p', { class: 'hint' }, 'هر سایت یا آدرسی که اینجا برای یک دستگاه بنویسید فقط برای همان دستگاه بسته می‌شود و بقیه بدون تغییر به آن دسترسی دارند. دستگاه را با IP یا MAC مشخص کنید (MAC بهتر است چون IP از DHCP ممکن است عوض شود). دامنه همراه همهٔ زیردامنه‌هایش بسته می‌شود (*.ir برای یک پسوند، full:host فقط همان نام، keyword:کلمه فقط برای ترافیک VPN)؛ IP و CIDR هم پذیرفته می‌شود. لیست سیاه عمومی بالا بر این لیست مقدم است. اگر دستگاه از DNS دیگری (DoH) استفاده کند، ترافیک مستقیمش ممکن است از مسدودسازی دامنه عبور کند؛ ترافیک VPN او با نام سایت (SNI) هم بررسی می‌شود. سایت‌هایی که روی یک CDN مشترک‌اند ممکن است برای همان کاربر با هم بسته شوند.'),
+    warn, dl, cfg.ublocks.length ? box : h('p', { class: 'hint' }, 'هنوز کاربری اضافه نشده است.'),
+    h('div', { class: 'row' }, h('button', { class: 'b sec', onclick: () => { cfg.ublocks.push({ name: 'user' + (cfg.ublocks.length + 1), ip: '', mac: '', enabled: true, target: [] }); render(); } }, 'افزودن کاربر')),
+    saveBar());
 }
 
 // destinations nobody may reach, with ready-made lists for the usual background downloads
@@ -466,7 +518,7 @@ function blockCard() {
   const preset = name => h('button', { class: 'b sec', onclick: () => { for (const d of appDomains(name)) if (!cfg.block.includes(d)) cfg.block.push(d); ta.value = cfg.block.join('\n'); say('«' + name + '» اضافه شد؛ «ذخیره و اعمال» را بزنید'); } }, '+ ' + name);
   return h('div', { class: 'card', style: 'border-color:color-mix(in srgb,var(--bad) 45%,var(--bd))' }, h('b', {}, 'لیست سیاه — مقصدهایی که هرگز باز نمی‌شوند (دامنه، IP یا CIDR؛ هر خط یکی)'),
     h('p', { class: 'hint' }, 'برای همهٔ دستگاه‌ها (VPN و مستقیم) و بر لیست استثنا مقدم است. دامنه همراه همهٔ زیردامنه‌هایش بسته می‌شود (dnsmasq نامش را پیدا نمی‌کند و xray هم در تونل ردش می‌کند). IP/CIDR مستقیماً در فایروال دور ریخته می‌شود. دستگاهی که «مستقیم» است و از DNS دیگری (DoH) استفاده می‌کند ممکن است از مسدودسازی دامنه عبور کند؛ برای آن IP را مسدود کنید. keyword: فقط برای دستگاه‌های داخل VPN اثر دارد.'),
-    h('div', { class: 'row' }, ['آپدیت ویندوز', 'آپدیت Apple', 'دانلود Google Play / Chrome', 'آپدیت شیائومی'].map(preset)),
+    h('div', { class: 'row' }, PRESETS.map(preset)),
     ta, saveBar());
 }
 
@@ -493,19 +545,39 @@ function vLimits(m) {
 function vSettings(m) {
   const M = cfg.main;
   const fld = (label, key, extra) => h('div', {}, h('label', { class: 'f' }, label), h('input', Object.assign({ class: 'ltr', style: 'width:100%', value: M[key] || '', onchange: e => { M[key] = e.target.value; } }, extra || {})));
+  m.append(storageCard());
   m.append(h('div', { class: 'card' },
     h('label', { class: 'f' }, 'منبع دانلود xray (هر خط یکی، به ترتیب امتحان می‌شود)'),
-    h('textarea', { placeholder: 'https://host/xguard/xray.gz\nssh://user@host:22/srv/xguard/xray.gz', onchange: e => { M.source = e.target.value.split(/\s+/).filter(Boolean); } }, (M.source || []).join('\n')),
-    h('p', { class: 'hint' }, 'xray فقط در RAM است و بعد از هر ریبوت از همین منابع دوباره (تا بی‌نهایت تلاش) دریافت می‌شود. کنار فایل، xray.gz.sha256 باید باشد.'),
+    h('textarea', { placeholder: 'github\nfeed\nhttps://host/xguard/xray-{arch}.gz\nssh://user@host:22/srv/xguard/xray-{arch}.gz', onchange: e => { M.source = e.target.value.split(/\s+/).filter(Boolean); } }, (M.source || []).join('\n')),
+    h('p', { class: 'hint' }, 'github = آخرین نسخهٔ رسمی Xray-core مستقیماً از GitHub (یا github:v26.1.1 برای یک نسخهٔ مشخص). feed = بستهٔ xray-core از مخزن بسته‌های همین روتر (وقتی GitHub بسته است؛ فقط فایل xray برداشته می‌شود و ممکن است نسخه‌اش قدیمی‌تر باشد). ', h('bdi', { class: 'mono' }, '{arch}'), ' در آدرس با معماری این روتر (', h('bdi', { class: 'mono' }, st.xray_arch || '?'), ') جایگزین می‌شود تا یک mirror برای همهٔ مدل‌ها کافی باشد؛ کنار فایل .gz باید فایل .sha256 باشد. اگر xray در RAM باشد بعد از هر ریبوت دوباره (تا بی‌نهایت تلاش) دریافت می‌شود.'),
     h('div', { class: 'grid' },
       fld('DNS راه دور (از داخل تونل)', 'dns_remote'), fld('DNS مستقیم برای دامنه‌های مستثنا (مثلاً IP، اختیاری)', 'dns_bypass'), fld('آدرس تست سلامت', 'probe_url'),
       fld('فاصلهٔ تست (ثانیه)', 'probe_interval'), fld('تست ناموفق تا تعویض نود', 'fail_threshold'),
-      fld('سقف حافظهٔ Go (MiB)', 'mem_limit'), fld('سقف RSS قبل از ری‌استارت (MiB)', 'rss_kill'),
+      fld('سقف حافظهٔ Go (MiB)', 'mem_limit', { placeholder: 'خودکار: ' + st.mem_limit }), fld('سقف RSS قبل از ری‌استارت (MiB)', 'rss_kill', { placeholder: 'خودکار: ' + st.rss_kill }),
       fld('سطح لاگ xray', 'log_level')),
     h('div', { class: 'row' }, h('label', {}, h('input', { type: 'checkbox', checked: M.sniffing === '1', onchange: e => { M.sniffing = e.target.checked ? '1' : '0'; } }), ' sniffing (CPU بیشتر)'),
       h('label', {}, h('input', { type: 'checkbox', checked: M.block_quic !== '0', onchange: e => { M.block_quic = e.target.checked ? '1' : '0'; } }), ' بستن QUIC (UDP/443)')),
     h('label', { class: 'f' }, 'اینترفیس(های) WAN (ترافیک VPN‌ها به آن‌ها مسدود می‌شود)'),
-    h('input', { class: 'ltr', style: 'width:100%', value: (M.wan_if || []).join(' '), onchange: e => { M.wan_if = e.target.value.split(/\s+/).filter(Boolean); } }), saveBar()));
+    h('input', { class: 'ltr', style: 'width:100%', placeholder: 'خودکار: ' + (st.wan_detected || []).join(' '), value: (M.wan_if || []).join(' '), onchange: e => { M.wan_if = e.target.value.split(/\s+/).filter(Boolean); } }),
+    h('p', { class: 'hint' }, 'خالی = خودکار از روی فایروال (شبکه‌های zone دارای masquerade، مثل wan، wwan یا pppoe). اکنون استفاده می‌شود: ', h('bdi', { class: 'mono' }, (st.wan_used || []).join(' ') || '—')), saveBar()));
+}
+
+// where the xray binary lives
+function storageCard() {
+  const M = cfg.main, cur = M.xray_storage || 'ram';
+  const mb = k => (k >= 0 ? (k / 1024).toFixed(0) + ' MB' : '?');
+  const opts = [
+    ['ram', 'RAM (پیش‌فرض)', 'روی فلش چیزی نوشته نمی‌شود؛ بعد از هر ریبوت دوباره دانلود می‌شود و حدود ۳۰ تا ۳۵ مگابایت RAM می‌گیرد. RAM آزاد: ' + kb(st.mem_avail_kb)],
+    ['flash', 'حافظهٔ فلش روتر', 'بعد از ریبوت می‌ماند و همان مقدار RAM آزاد می‌شود؛ حدود ۳۰ تا ۳۵ مگابایت فضای خالی فلش لازم است. فضای خالی فلش: ' + mb(st.flash_free_kb) + (st.flash_free_kb >= 0 && st.flash_free_kb < 36000 ? ' — احتمالاً کافی نیست؛ اگر جا نشود xray خودکار در RAM می‌ماند.' : '')],
+    ['system', 'نسخهٔ نصب‌شدهٔ سیستم', st.system_xray ? 'از ' + st.system_xray + ' استفاده می‌شود (مثلاً بستهٔ xray-core)؛ xguard آن را دانلود یا حذف نمی‌کند. نسخه‌های قدیمی بستهٔ xray-core ممکن است همهٔ پروتکل‌ها (مثل XHTTP) را پشتیبانی نکنند.' : 'روی این روتر xray در ' + (M.xray_path || '/usr/bin/xray') + ' پیدا نشد.']
+  ];
+  return h('div', { class: 'card' }, h('b', {}, 'محل نگهداری xray'),
+    opts.map(([v, t, d]) => h('label', { style: 'display:flex;gap:.5rem;align-items:flex-start;margin:.5rem 0' },
+      h('input', { type: 'radio', name: 'xstore', checked: cur === v, onchange: () => { M.xray_storage = v; } }),
+      h('span', {}, h('b', {}, t), h('div', { class: 'hint' }, d)))),
+    h('p', { class: 'hint' }, 'اکنون: ', h('bdi', { class: 'mono' }, st.xray_bin || '—'), st.xray_present ? ' (' + fmt(st.xray_size) + ')' : ' (موجود نیست)', ' · معماری: ', h('bdi', { class: 'mono' }, st.xray_arch || '?'),
+      '. با تغییر محل، فایل موجود به محل جدید منتقل می‌شود (اگر جا باشد) و xray یک بار ری‌استارت می‌شود.'),
+    saveBar());
 }
 
 // ---- usage report + daily quotas ----------------------------------------------------------------
@@ -605,11 +677,30 @@ async function blockAdd(list, label) {
   for (const x of list) if (!cfg.block.includes(x)) cfg.block.push(x);
   await save('به لیست سیاه اضافه شد');
 }
+// only for the device with this IP: its per-user entry (created on first use, by MAC when the lease is known)
+async function ublockAdd(ip, list, label) {
+  const l = leaseOf(ip);
+  const who = leaseName(l) || ip;
+  if (!confirm('«' + label + '» فقط برای «' + who + '» مسدود شود؟\n\n' + list.join('\n'))) return;
+  cfg.ublocks = cfg.ublocks || [];
+  let u = ublockFor(ip);
+  if (!u) { u = l ? { name: who, mac: l.mac, ip: '', enabled: true, target: [] } : { name: who, ip, mac: '', enabled: true, target: [] }; cfg.ublocks.push(u); }
+  u.target = u.target || [];
+  u.enabled = true;
+  for (const x of list) if (!u.target.includes(x)) u.target.push(x);
+  await save('برای این دستگاه مسدود شد');
+}
 const isBlocked = x => (cfg.block || []).includes(x);
-function blockBtn(list, label) {
+const isUBlocked = (ip, x) => { const u = ublockFor(ip); return !!(u && u.enabled !== false && (u.target || []).includes(x)); };
+function blockBtn(list, label, ip) {
   if (!list.length) return null;
-  if (list.every(isBlocked)) return h('span', { class: 'hint', style: 'color:var(--bad)' }, 'مسدود است');
-  return h('button', { class: 'b del', style: 'padding:.1rem .6rem;font-size:.8rem', onclick: ev => { ev.stopPropagation(); blockAdd(list, label); } }, 'مسدود');
+  if (list.every(isBlocked)) return h('span', { class: 'hint', style: 'color:var(--bad)' }, 'مسدود برای همه');
+  const sm = 'padding:.1rem .5rem;font-size:.78rem';
+  const mine = ip && /^[0-9.]+$/.test(ip) && list.every(x => isUBlocked(ip, x));
+  return h('span', { class: 'row', style: 'margin:0;gap:.25rem;flex-wrap:nowrap' },
+    h('button', { class: 'b del', style: sm, title: 'برای همهٔ دستگاه‌ها', onclick: ev => { ev.stopPropagation(); blockAdd(list, label); } }, 'مسدود برای همه'),
+    !ip || !/^[0-9.]+$/.test(ip) ? null : mine ? h('span', { class: 'hint', style: 'color:var(--bad)' }, 'برای این دستگاه مسدود است')
+      : h('button', { class: 'b del', style: sm, title: 'فقط برای همین دستگاه', onclick: ev => { ev.stopPropagation(); ublockAdd(ip, list, label); } }, 'فقط این دستگاه'));
 }
 // what "block" means for one reported name: a host name blocks itself and its sub-domains
 const blockValue = host => host.replace(/^\*\./, '');
@@ -639,11 +730,11 @@ function siteTable(ip, c) {
     const open = expandable && uSub.has(key);
     const list = r.other ? [] : r.app ? appDomains(r.name) : [blockValue(r.name)];
     tb.append(line(h('span', { class: 'mono' }, expandable ? (open ? '▾ ' : '▸ ') : '', h('bdi', {}, r.name), expandable && r.hosts.length > 1 ? h('span', { class: 'hint' }, ' (' + r.hosts.length + ')') : null),
-      r.w, r.v, r.w + r.v + (r.lost || 0), blockBtn(list, r.name),
+      r.w, r.v, r.w + r.v + (r.lost || 0), blockBtn(list, r.name, ip),
       expandable ? { style: 'cursor:pointer', onclick: () => { open ? uSub.delete(key) : uSub.add(key); drawUsage(); } } : {}, r.lost));
     if (open) for (const [host, w, v] of r.hosts.sort((a, b) => (b[1] + b[2]) - (a[1] + a[2])))
       tb.append(line(h('bdi', { class: 'mono', style: 'padding-inline-start:1.5rem;font-size:.8rem' }, host), w, v, w + v,
-        blockBtn([blockValue(host)], host), { style: 'background:var(--card)' }));
+        blockBtn([blockValue(host)], host, ip), { style: 'background:var(--card)' }));
   }
   const t = h('table', {}, h('thead', {}, h('tr', {}, ['سایت / برنامه (برای جزئیات کلیک کنید)', 'لیست سفید', 'VPN', 'مجموع', ''].map(x => h('th', {}, x)))), tb);
   return h('div', {}, t, arr.length > 30 ? h('button', { class: 'b sec', onclick: () => { all ? uAll.delete(ip) : uAll.add(ip); drawUsage(); } }, all ? 'نمایش کمتر' : 'نمایش همه (' + arr.length + ')') : null);

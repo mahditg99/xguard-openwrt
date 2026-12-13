@@ -3,9 +3,9 @@
 # certificate that the router pins (use this when SSH to the server is filtered on your network).
 #
 #   ./setup-https-mirror.sh <server-ip-or-name> [port]        (default port 8444; pick a free one)
-#   then put xray.gz, xray.gz.sha256 (and xray.version) into /srv/xguard/pub/
+#   then put xray-<arch>.gz, xray-<arch>.gz.sha256 (tools/build-xray.sh) and xray.version into /srv/xguard/pub/
 #   copy /srv/xguard/tls/cert.pem to the router as /etc/xguard/pin/<server-ip-or-name>.crt
-#   and on the router add:   list source 'https://<server>:<port>/xray.gz'
+#   and on the router add:   list source 'https://<server>:<port>/xray-{arch}.gz'
 set -eu
 HOST="${1:?usage: setup-https-mirror.sh <server-ip-or-name> [port]}"
 PORT="${2:-8444}"
@@ -31,7 +31,7 @@ chmod 644 /srv/xguard/tls/cert.pem
 
 cat > /etc/systemd/system/xguard-mirror.service <<UNIT
 [Unit]
-Description=xguard xray mirror (read-only HTTPS, 3 files)
+Description=xguard xray mirror (read-only HTTPS, xray files only)
 After=network-online.target
 
 [Service]

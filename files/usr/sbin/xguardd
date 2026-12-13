@@ -6,7 +6,10 @@
 #   xguardd unguard    remove ruleset + DNS hook (when xguard is disabled)
 #
 # Principles: fail closed (the guard is applied before anything else and survives every
-# restart), retry forever with capped backoff, keep memory bounded (xray lives in tmpfs).
+# restart), retry forever with capped backoff, keep memory bounded.
+#
+# The xray binary lives where `xray_storage` says: ram (tmpfs, default), flash (survives reboots, saves RAM) or
+# system (an existing binary such as the xray-core package; xguard never replaces or deletes it).
 
 RUN=${XGUARD_RUN:-/tmp/xguard}
 LIB=${XGUARD_LIB:-/usr/lib/xguard}
@@ -95,41 +98,67 @@ teardown_routing() {
 # the nft set "bypass_dyn", which the kill-switch and the redirect skip, so they work even with xray down.
 
 # OpenWrt's dnsmasq only turns `config ipset` sections into nftset= lines (an option in the dnsmasq section is
-# silently ignored). $1 = space separated domains, empty = remove. Sets `changed` of dns_hook (dynamic scope).
+# silently ignored). dnsmasq applies only one nftset= line per name, so gen.uc groups the domains by the sets they must
+# land in (bypass_dyn = exempted, ub<N>_dyn = blocked for one user): one section dhcp.xguard_ns<N> per group.
+# $1 = output of `gen nftsets` (empty = remove all). Sets `changed` of dns_hook (dynamic scope).
 dns_nftset() {
-	local doms="$1" cur d
-	cur=
-	[ "$(uci -q get dhcp.xguard_bypass)" = ipset ] && cur=$(uci -q get dhcp.xguard_bypass.domain)
-	# versions up to 1.1.1 wrote this option, which never had any effect
+	local cur="" n sets doms s old new
+	# versions up to 1.1.1 wrote this option, which never had any effect; 1.2.x used one section for bypass_dyn
 	if uci -q get dhcp.@dnsmasq[0].nftset | grep -q '#xguard#bypass_dyn'; then
 		uci -q delete dhcp.@dnsmasq[0].nftset
 		changed=1
 	fi
-	[ "$(echo $cur)" = "$(echo $doms)" ] && return 0
-	uci -q delete dhcp.xguard_bypass
-	if [ -n "$doms" ]; then
-		uci -q set dhcp.xguard_bypass=ipset
-		uci -q add_list dhcp.xguard_bypass.name=bypass_dyn
-		uci -q set dhcp.xguard_bypass.table=xguard
-		uci -q set dhcp.xguard_bypass.table_family=inet
-		uci -q set dhcp.xguard_bypass.family=4
-		for d in $doms; do uci -q add_list dhcp.xguard_bypass.domain="$d"; done
+	if [ "$(uci -q get dhcp.xguard_bypass)" = ipset ]; then
+		uci -q delete dhcp.xguard_bypass
+		changed=1
 	fi
-	# addresses of domains that were removed from the list must not stay exempted
-	nft flush set inet xguard bypass_dyn 2>/dev/null
-	changed=1
+	n=1
+	while [ "$(uci -q get dhcp.xguard_ns$n)" = ipset ]; do
+		cur="$cur$(echo $(uci -q get dhcp.xguard_ns$n.name) | tr ' ' ',') $(echo $(uci -q get dhcp.xguard_ns$n.domain))
+"
+		n=$((n + 1))
+	done
+	new=$(echo "$1" | sed -n 's/^G //p')
+	if [ "$(echo "$cur" | sed '/^$/d')" != "$new" ]; then
+		n=1
+		while [ "$(uci -q get dhcp.xguard_ns$n)" = ipset ]; do uci -q delete dhcp.xguard_ns$n; n=$((n + 1)); done
+		n=1
+		echo "$new" | while read -r sets doms; do
+			[ -n "$sets" ] || continue
+			uci -q set dhcp.xguard_ns$n=ipset
+			for s in $(echo "$sets" | tr ',' ' '); do uci -q add_list dhcp.xguard_ns$n.name="$s"; done
+			uci -q set dhcp.xguard_ns$n.table=xguard
+			uci -q set dhcp.xguard_ns$n.table_family=inet
+			uci -q set dhcp.xguard_ns$n.family=4
+			for s in $doms; do uci -q add_list dhcp.xguard_ns$n.domain="$s"; done
+			n=$((n + 1))
+		done
+		changed=1
+	fi
+	# addresses of domains that were removed from a list must not stay exempted / blocked: flush the sets whose
+	# domain list changed (the ruleset reload carried their old members over)
+	old=$(cat $RUN/nftsets.sig 2>/dev/null)
+	new=$(echo "$2" | sed -n 's/^S //p')
+	if [ -f $RUN/nftsets.sig ] && [ "$old" != "$new" ]; then
+		for s in $( { echo "$old"; echo "$new"; } | sed '/^$/d' | sort | uniq -u | cut -d' ' -f1 | sort -u); do
+			nft flush set inet xguard "$s" 2>/dev/null
+		done
+	fi
+	echo "$new" > $RUN/nftsets.sig
 }
 
 dns_hook() {
-	local port want cur changed=0 f dom dns doms="" want_srv want_set s blocked
+	local port want cur changed=0 f dom dns doms="" want_srv sets="" s blocked
 	port=$(opt dns_port 15353)
 	want="127.0.0.1#$port"
+	NFTSETS=
 	if [ "$1" = on ]; then
 		f=$(gen bypassdns 2>/dev/null)
 		dns=$(echo "$f" | sed -n 1p); doms=$(echo "$f" | sed 1d)
 		want_srv="$want"
-		want_set=
-		dnsmasq --version 2>/dev/null | grep -q ' nftset' && want_set="$doms"
+		NFTSETS=$(gen nftsets 2>/dev/null)
+		# plain dnsmasq has no nftset: then only the harvester fills the sets (from the query log)
+		dnsmasq --version 2>/dev/null | grep -q ' nftset' && sets="$NFTSETS"
 		blocked=$(echo $(gen blockdns 2>/dev/null))
 		for dom in $doms; do
 			case " $blocked " in *" $dom "*) continue;; esac	# the blacklist wins
@@ -139,7 +168,7 @@ dns_hook() {
 		for dom in $blocked; do
 			want_srv="$want_srv /$dom/"
 		done
-		dns_nftset "$(echo $want_set)"
+		dns_nftset "$sets" "$NFTSETS"
 		cur=$(uci -q get dhcp.@dnsmasq[0].server)
 		if [ "$cur" != "$want_srv" ] || [ "$(uci -q get dhcp.@dnsmasq[0].noresolv)" != 1 ]; then
 			if [ ! -f $DNSBAK ]; then
@@ -151,7 +180,7 @@ dns_hook() {
 			changed=1
 		fi
 	else
-		dns_nftset ""
+		dns_nftset "" ""
 		if [ -f $DNSBAK ]; then
 			uci -q delete dhcp.@dnsmasq[0].server
 			for s in $(sed -n 's/^server=//p' $DNSBAK); do uci -q add_list dhcp.@dnsmasq[0].server="$s"; done
@@ -162,17 +191,19 @@ dns_hook() {
 		fi
 	fi
 	dns_log "$1"
+	dns_srvfile "$1"
 	if [ $changed = 1 ]; then
 		uci -q commit dhcp
 		pidof dnsmasq >/dev/null 2>&1 && $DNSMASQ_INIT reload >/dev/null 2>&1
 	fi
 }
 
-# dnsmasq's query log (RAM only) lets the accounting name the sites behind remote IPs. Original values are restored
-# when xguard or accounting is switched off. Sets `changed` of dns_hook (dynamic scope).
+# dnsmasq's query log (RAM only) lets the accounting name the sites behind remote IPs, and gives the harvester the
+# addresses of exempted / per-user blocked domains that dnsmasq answered from its cache. Original values are restored
+# when it is no longer needed. Sets `changed` of dns_hook (dynamic scope).
 dns_log() {
 	local f=$DNSLOGBAK k v
-	if [ "$1" = on ] && [ "$(opt accounting 1)" = 1 ]; then
+	if [ "$1" = on ] && { [ "$(opt accounting 1)" = 1 ] || [ -n "$NFTSETS" ]; }; then
 		if [ "$(uci -q get dhcp.@dnsmasq[0].logqueries)" != 1 ] || [ "$(uci -q get dhcp.@dnsmasq[0].logfacility)" != "$RUN/dns.log" ]; then
 			[ -f $f ] || { echo "logqueries=$(uci -q get dhcp.@dnsmasq[0].logqueries)"; echo "logfacility=$(uci -q get dhcp.@dnsmasq[0].logfacility)"; } > $f
 			uci -q set dhcp.@dnsmasq[0].logqueries=1
@@ -189,7 +220,46 @@ dns_log() {
 	fi
 }
 
+# bigger routers serve more clients: the sysctl file sizes conntrack for 128 MB
+tune_conntrack() {
+	local tot max
+	tot=$(awk '/^MemTotal/{print $2}' /proc/meminfo)
+	max=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null)
+	[ -n "$tot" ] && [ -n "$max" ] || return 0
+	if [ "$tot" -gt 400000 ] && [ "$max" -lt 32768 ]; then echo 32768 > /proc/sys/net/netfilter/nf_conntrack_max
+	elif [ "$tot" -gt 200000 ] && [ "$max" -lt 16384 ]; then echo 16384 > /proc/sys/net/netfilter/nf_conntrack_max
+	fi 2>/dev/null
+}
+
+# While xray is being downloaded the tunnel is down, and with it every name lookup. The fetcher then puts
+# "server=/<domain>/<WAN resolver>" lines for exactly the download domains (openwrt.org, github.com, the mirror ...)
+# into this file and SIGHUPs dnsmasq, which re-reads it without a restart; the file is emptied right after the download.
+# A domain (not a host) also covers redirects to mirror hosts, and AAAA lookups (a failed AAAA makes musl fail the
+# whole lookup). Not used when the user has a servers file of their own. Sets `changed` of dns_hook (dynamic scope).
+SRVFILE=$RUN/dnsmasq.servers
+dns_srvfile() {
+	local f=$ETC/dnssrv.orig cur
+	cur=$(uci -q get dhcp.@dnsmasq[0].serversfile)
+	if [ "$1" = on ]; then
+		[ -e $SRVFILE ] || : > $SRVFILE
+		if [ -z "$cur" ]; then
+			: > $f
+			uci -q set dhcp.@dnsmasq[0].serversfile=$SRVFILE
+			changed=1
+		fi
+	elif [ -f $f ]; then
+		if [ "$cur" = "$SRVFILE" ]; then
+			uci -q delete dhcp.@dnsmasq[0].serversfile
+			changed=1
+		fi
+		rm -f $f
+	fi
+}
+
 if [ "$1" = guard ]; then
+	# dnsmasq (START=19) refuses to start without the servers file it was told about
+	[ "$(uci -q get dhcp.@dnsmasq[0].serversfile)" = "$SRVFILE" ] && : >> $SRVFILE
+	tune_conntrack
 	apply_guard
 	[ "$(opt enabled 0)" = 1 ] && { setup_routing; dns_hook on; }
 	exit 0
@@ -230,6 +300,9 @@ setstate() {
 		echo "restarts=$RESTARTS"
 		echo "fails=$FAILS"
 		echo "xray_version=$ver"
+		echo "xray_storage=$STORAGE"
+		echo "xray_where=$WHERE"
+		echo "xray_bin=$XRAY"
 		echo "msg=$MSG"
 		echo "time=$(date +%s)"
 	} > $RUN/state.tmp && mv $RUN/state.tmp $RUN/state
@@ -282,6 +355,51 @@ fix_time() {
 	return 1
 }
 
+RAMBIN=$(gen xraybin ram 2>/dev/null); [ -n "$RAMBIN" ] || RAMBIN=$RUN/xray
+FLASHBIN=$(gen xraybin flash 2>/dev/null)
+
+# XRAY = the binary to use; STORAGE = configured location; WHERE = where it really is (flash falls back to RAM:
+# $RUN/flash-full exists after a write to flash failed for lack of space)
+xray_locate() {
+	STORAGE=$(gen storage 2>/dev/null); [ -n "$STORAGE" ] || STORAGE=ram
+	XRAY=$(gen xraybin 2>/dev/null); [ -n "$XRAY" ] || XRAY=$RAMBIN
+	WHERE=$STORAGE
+	if [ "$STORAGE" = flash ] && [ -f $RUN/flash-full ] && [ ! -x "$XRAY" ]; then
+		XRAY=$RAMBIN; WHERE=ram
+	fi
+}
+
+ours() { [ "$1" = "$RAMBIN" ] || [ "$1" = "$FLASHBIN" ]; }
+
+# the storage was changed: bring the binary we already have to the new place instead of downloading it again.
+# A system binary (xray-core package) is never copied into xguard's places nor deleted: it may be older, and it is
+# not ours. Switching to system frees the RAM copy but keeps a flash copy for switching back.
+migrate_xray() {
+	local old="$1" new="$2"
+	[ -n "$old" ] && [ "$old" != "$new" ] || return 0
+	ours "$old" || return 0
+	if [ "$WHERE" = system ]; then
+		[ "$old" = "$RAMBIN" ] && rm -f "$old"
+		return 0
+	fi
+	[ -x "$old" ] || return 0
+	# the binary in use wins over an older copy left at the destination
+	rm -f "$new"
+	mkdir -p "$(dirname "$new")"
+	if cp "$old" "$new.part" 2>/dev/null && chmod 755 "$new.part" && "$new.part" version >/dev/null 2>&1; then
+		mv "$new.part" "$new"
+		log "xray copied to $new"
+		ours "$old" && rm -f "$old"
+	else
+		rm -f "$new.part"
+		if [ "$new" = "$FLASHBIN" ]; then
+			touch $RUN/flash-full
+			log "not enough flash space for xray, keeping it in RAM"
+			xray_locate
+		fi
+	fi
+}
+
 xray_ok() {
 	[ -x $XRAY ] || return 1
 	$XRAY version > $RUN/xray.version.new 2>/dev/null || return 1
@@ -290,25 +408,41 @@ xray_ok() {
 	return 0
 }
 
-# endless retry until we have a working xray binary in RAM
+# endless retry until we have a working xray binary
 ensure_xray() {
-	local wait=2
+	local wait=2 rc
 	while :; do
 		[ -f $RUN/hold ] && return 1
 		xray_ok && return 0
+		if [ "$WHERE" = system ]; then
+			STATUS=need-xray; MSG="no working xray at $XRAY (install the xray-core package, or let xguard keep xray in RAM or on flash)"
+			setstate
+			sleep $TICK
+			[ "$(opt enabled 0)" = 1 ] || return 1
+			xray_locate
+			continue
+		fi
 		rm -f $XRAY
 		if [ -z "$(gen sources)" ]; then
-			STATUS=need-xray; MSG="no xray binary in RAM and no download source configured (push one with tools/push-xray.ps1)"
+			STATUS=need-xray; MSG="no xray binary and no download source configured (add the source github, or push one with tools/push-xray.ps1)"
 			setstate
 			sleep $TICK
 			[ "$(opt enabled 0)" = 1 ] || return 1
 			continue
 		fi
-		STATUS=fetching-xray; MSG="downloading xray"; setstate
+		STATUS=fetching-xray; MSG="downloading xray ($(gen arch)) to $WHERE"; setstate
 		fix_time
-		if /usr/libexec/xguard/fetch $XRAY; then
+		mkdir -p "$(dirname "$XRAY")"
+		/usr/libexec/xguard/fetch $XRAY; rc=$?
+		if [ $rc = 0 ]; then
 			chmod 755 $XRAY
-			xray_ok && { log "xray ready: $(cat $RUN/xray.version)"; return 0; }
+			xray_ok && { log "xray ready ($WHERE): $(cat $RUN/xray.version)"; return 0; }
+		fi
+		if [ $rc = 3 ] && [ "$WHERE" = flash ]; then
+			touch $RUN/flash-full
+			log "not enough flash space for xray, keeping it in RAM instead"
+			xray_locate
+			continue
 		fi
 		log "xray download failed, retry in ${wait}s"
 		sleep $wait
@@ -370,20 +504,23 @@ EOF
 }
 
 start_xray() {
-	local mem; mem=$(opt mem_limit 28)
+	local mem procs
+	set -- $(gen memlimits 2>/dev/null)
+	mem=${1:-28}; RSSKILL=${2:-46}
+	procs=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null); [ "${procs:-0}" -ge 1 ] || procs=2; [ $procs -gt 4 ] && procs=4
 	if ! gen xray "$CUR" > $RUN/config.json 2>$RUN/gen.err; then
 		MSG="config for node $CUR invalid: $(head -c 160 $RUN/gen.err)"; log "$MSG"; return 1
 	fi
 	[ -s $RUN/gen.err ] && log "config warning: $(head -c 300 $RUN/gen.err | tr '\n' ' ')"
 	start_ssh
 	: > $RUN/xray.log
-	GOMEMLIMIT=${mem}MiB GOGC=50 GODEBUG=madvdontneed=1 GOMAXPROCS=2 \
+	GOMEMLIMIT=${mem}MiB GOGC=50 GODEBUG=madvdontneed=1 GOMAXPROCS=$procs \
 		$XRAY run -c $RUN/config.json >/dev/null 2>&1 &
 	XPID=$!
 	STARTED=$(date +%s)
 	FAILS=0; ALIVE=0
 	RESTARTS=$((RESTARTS + 1))
-	log "xray started (node $CUR, pid $XPID, GOMEMLIMIT=${mem}MiB)"
+	log "xray started (node $CUR, pid $XPID, $WHERE, GOMEMLIMIT=${mem}MiB)"
 	return 0
 }
 
@@ -414,11 +551,20 @@ trap cleanup TERM INT
 # ---------------------------------------------------------------------- main
 
 log "xguardd starting"
+STORAGE=; XRAY=
+xray_locate
 SIG=
 ENABLED=0
 HAVE_RULES=0
 
 reconfigure() {
+	local oldx=$XRAY oldstorage=$STORAGE
+	xray_locate
+	if [ -n "$oldstorage" ] && [ "$STORAGE" != "$oldstorage" ]; then
+		rm -f $RUN/flash-full
+		xray_locate
+	fi
+	[ "$oldx" != "$XRAY" ] && migrate_xray "$oldx" "$XRAY"
 	apply_guard; HAVE_RULES=$?
 	ENABLED=$(opt enabled 0)
 	if [ "$ENABLED" = 1 ]; then
@@ -435,13 +581,14 @@ reconfigure() {
 }
 
 while :; do
-	nsig=$(cat $CONF /tmp/dhcp.leases $RUN/acct/known 2>/dev/null | md5sum | cut -c1-32)
+	# the detected WAN devices too: a Wi-Fi client uplink or PPPoE device appears only once it is up
+	nsig=$( { cat $CONF /tmp/dhcp.leases $RUN/acct/known 2>/dev/null; gen wanifs 2>/dev/null; } | md5sum | cut -c1-32)
 	if [ "$nsig" != "$SIG" ]; then
 		SIG=$nsig
-		oldenabled=$ENABLED; oldcur=$CUR
+		oldenabled=$ENABLED; oldcur=$CUR; oldbin=$XRAY
 		reconfigure
-		# configuration changed: restart xray so the new node/ports take effect
-		if [ -n "$XPID" ] && { [ "$ENABLED" != 1 ] || [ "$CUR" != "$oldcur" ] || [ "$(gen xray "$CUR" 2>/dev/null | md5sum)" != "$(md5sum < $RUN/config.json)" ]; }; then
+		# configuration changed: restart xray so the new node/ports/binary take effect
+		if [ -n "$XPID" ] && { [ "$ENABLED" != 1 ] || [ "$CUR" != "$oldcur" ] || [ "$XRAY" != "$oldbin" ] || [ "$(gen xray "$CUR" 2>/dev/null | md5sum)" != "$(md5sum < $RUN/config.json)" ]; }; then
 			log "configuration changed, restarting xray"
 			stop_children
 		fi
@@ -472,7 +619,9 @@ while :; do
 		cmd=$(cat $RUN/cmd); rm -f $RUN/cmd
 		case "$cmd" in
 		restart) log "restart requested"; stop_children ;;
-		update-xray) log "xray update requested"; stop_children; rm -f $XRAY ;;
+		update-xray)
+			if [ "$WHERE" = system ]; then log "xray update requested, but xray comes from the system ($XRAY): update that package instead"
+			else log "xray update requested"; stop_children; rm -f $XRAY $RUN/flash-full; xray_locate; fi ;;
 		next) log "switch to next node requested"; stop_children; CUR=$(next_node "$CUR") ;;
 		esac
 	fi
@@ -507,7 +656,7 @@ while :; do
 	fi
 
 	rss=$(awk '/^VmRSS/{print $2}' /proc/$XPID/status 2>/dev/null)
-	rsskill=$(opt rss_kill 46)
+	rsskill=${RSSKILL:-46}
 	if [ -n "$rss" ] && [ "$rss" -gt $((rsskill * 1024)) ]; then
 		log "xray RSS ${rss}kB above ${rsskill}MiB, restarting (kill-switch stays active)"
 		stop_children; STATUS=restarting; setstate

@@ -5,75 +5,91 @@
 ## ساختار مخزن
 
 ```
-files/    overlay سیستم‌فایل که داخل ایمیج می‌رود (آنچه روی روتر اجرا می‌شود)
-tools/    build-xray.{sh,ps1}  build-image.sh  build-ipk.sh  build-release.sh  push-xray.ps1  mirror/
-tests/    sim-supervisor.sh (شبیه‌سازی در sandbox)  xguard.sample (نمونهٔ تنظیمات)
+files/    محتوای بسته: دقیقاً همان چیزی که روی روتر نصب می‌شود (shell، ucode، صفحهٔ وب) - مستقل از معماری
+tools/    build-ipk.sh  build-apk.sh  stage-files.sh  pkg-*.sh  install.sh  build-release.sh
+          build-xray.{sh,ps1}  push-xray.ps1  mirror/
+tests/    test-features.sh  test-acct.sh  sim-supervisor.sh  xguard.sample (نمونهٔ کانفیگ)
 docs/     همین مستندات (انگلیسی + فارسی)
-.github/  workflowها: ci (بررسی نحو)، release (با تگ، Release می‌سازد و منتشر می‌کند)
+.github/  workflowها: ci (نحو + همهٔ آزمون‌ها روی OpenWrt 22.03/23.05/24.10/25.12)، release (با هر تگ)
 ```
 
-## انتشار Release در GitHub (کار نگه‌دارنده)
+xguard فقط shell + ucode + HTML است، پس **یک** بسته برای همهٔ روترها و CPUها کافی است. فقط xray-core برای هر CPU جداست و روتر خودش آن را دانلود می‌کند.
 
-1. مخزن را بسازید و کد را push کنید (`main`). اگر از **ویندوز** commit می‌کنید، برای کاربران لینوکس اسکریپت‌ها را اجرایی نگه دارید: بعد از `git add -A` این را بزنید:
-   `git update-index --chmod=+x tools/*.sh tools/mirror/*.sh tests/*.sh files/usr/sbin/xguardd files/usr/sbin/xguardctl files/usr/libexec/xguard/fetch files/etc/init.d/xguard files/etc/uci-defaults/90-xguard`
-   (اسکریپت‌های Release به‌صورت `bash tools/…` هم کار می‌کنند و دسترسی‌ها را داخل ایمیج خودشان تنظیم می‌کنند).
-2. تگ بسازید و push کنید:
+## انتشار Release در GitHub
+
+1. وقتی از **ویندوز** commit می‌کنید، اسکریپت‌ها را برای لینوکس اجرایی نگه دارید: بعد از `git add -A`:
+   `git update-index --chmod=+x tools/*.sh tools/mirror/*.sh tests/*.sh files/usr/sbin/* files/usr/libexec/xguard/fetch files/etc/init.d/xguard files/etc/uci-defaults/90-xguard`
+2. تگ بزنید و push کنید:
    ```sh
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v2.0.0
+   git push origin v2.0.0
    ```
-3. workflow به نام **release** روی runner گیت‌هاب ایمیج و `xray.gz` را می‌سازد و Release را با این فایل‌ها ایجاد می‌کند:
-   `xguard-<tag>-openwrt-<ver>-xiaomi_mi-router-4a-gigabit-sysupgrade.bin`، `xguard_<ver>-1_all.ipk`، `xray.gz`، `xray.gz.sha256`، `xray.version`، `xguard-<tag>-package-manifest.txt`، `SHA256SUMS`.
-   تگ‌هایی که با `v0.` شروع شوند *pre-release* علامت می‌خورند.
-4. ساخت با نسخه‌های دیگر بدون تگ: *Actions ← release ← Run workflow* (ورودی‌ها: `tag`، `openwrt`، `xray`).
+3. workflow به نام **release** این‌ها را می‌سازد و منتشر می‌کند:
+   | فایل | |
+   |---|---|
+   | `xguard_<ver>-1_all.ipk` | OpenWrt 22.03 / 23.05 / 24.10 (opkg) |
+   | `xguard-<ver>-r1.apk` | OpenWrt 25.12 به بعد (apk؛ بدون امضا ← `apk add --allow-untrusted`) |
+   | `install.sh` | نصب‌کننده، با نام همین مخزن و تگ |
+   | `xray-<arch>.gz`، `.sha256`، `xray.version` | Xray-core رسمی برای mips32le، mips32، arm64-v8a، arm32-v7a، 64 — برای mirror و `push-xray` |
+   | `SHA256SUMS` | |
 
-پیش‌فرض‌ها (OpenWrt `24.10.8`، Xray-core `v26.11.9`) در `.github/workflows/release.yml` و `tools/build-release.sh` هستند. آگاهانه عوضشان کنید: نسخهٔ جدید Xray-core را با `xray run -test` روی کانفیگ‌های تولیدی بررسی کنید (پایین را ببینید).
+   تگ‌هایی که با `v0.` شروع می‌شوند یا `-rc` دارند *pre-release* علامت می‌خورند. *Actions → release → Run workflow* بدون تگ دوباره می‌سازد (ورودی‌های `tag` و `xray`).
 
-یادداشت Release نام مخزن را خودکار از `$GITHUB_REPOSITORY` برمی‌دارد. قبل از اولین Release مجوز `LICENSE` (پیش‌فرض MIT) و `NOTICE.md` را مرور کنید.
-
-## ساخت محلی
-
-### xray.gz
+## ساخت روی سیستم خودتان
 
 ```sh
-tools/build-xray.sh v26.11.9            # لینوکس/مک/Git Bash ← dist/xray.gz (+ .sha256, .version)
-powershell -File tools\build-xray.ps1   # معادل ویندوز
+tools/build-ipk.sh v2.0.0 release        # bash، GNU tar، gzip
+tools/build-apk.sh v2.0.0 release        # apk-tools 3 ("apk mkpkg") لازم دارد، وگرنه در کانتینر alpine:3.23 اجرا می‌شود (docker)
+tools/build-release.sh v2.0.0 owner/repo # همهٔ این‌ها + install.sh + فایل‌های xray (با XRAY=0 فایل‌های xray ساخته نمی‌شوند)
 ```
-فایل رسمی `Xray-linux-mips32le.zip` را می‌گیرد، با `.dgst` خود پروژه تأیید می‌کند، `xray_softfloat` را بیرون می‌آورد (فضای کاربر MT7621 soft-float است) و `xray.gz` و sha256 باینری **باز‌شده** را می‌نویسد.
+روی لینوکس و در Git Bash ویندوز (با Docker Desktop برای apk) کار می‌کند. باینری `apk` خود OpenWrt بدون `mkpkg` ساخته شده؛ apk-tools 3 در Alpine آن را دارد.
 
-### ایمیج فریمور
+محتوای هر دو بسته:
+- محتوای `files/` (`tools/stage-files.sh` دسترسی‌ها را تنظیم و نسخه را درج می‌کند)،
+- فهرست وابستگی‌ها از `tools/pkg-meta.sh`،
+- اسکریپت‌های بعد از نصب / قبل از حذف: `default_postinst` / `default_prerm` خود OpenWrt (فعال‌سازی و اجرای سرویس، اجرای `uci-defaults`) به‌علاوهٔ `tools/pkg-postinst.sh` / `pkg-prerm.sh`. بستهٔ apk مثل بسته‌های apk خود OpenWrt فایل‌های `/lib/apk/packages/xguard.list` و `.conffiles` را هم دارد.
 
-x86_64 لینوکس با این ابزارها: `make zstd rsync xz-utils file wget gawk perl patch bzip2 python3 unzip curl` (هنگام ساخت حدود ۱.۲ گیگابایت دیسک).
+`dnsmasq-full` عمداً جزو وابستگی‌ها نیست: با `dnsmasq` از پیش نصب‌شده تداخل دارد و `opkg install` ساده را شکست می‌دهد. `install.sh` آن را جایگزین می‌کند.
+
+### فایل‌های xray (اختیاری)
 
 ```sh
-tools/build-release.sh v0.1.0 24.10.8       # همه‌چیز، داخل ./release
-# یا فقط ایمیج (انتظار دارد tools/xguard-files.tar = tar از files/ باشد):
-tar cf tools/xguard-files.tar -C files . && tools/build-image.sh 24.10.8
+tools/build-xray.sh v26.11.9 dist                          # همهٔ CPUها  ← dist/xray-<arch>.gz (+ .sha256)
+ARCHES="arm64-v8a mips32le" tools/build-xray.sh latest dist
+powershell -File tools\build-xray.ps1 -Arch arm64-v8a      # ویندوز، یک CPU
 ```
-`build-image.sh` ImageBuilder رسمی را می‌گیرد، `ppp`، `ppp-mod-pppoe`، `odhcp6c`، `odhcpd-ipv6only` را حذف می‌کند، بسته‌های فهرست‌شده در اسکریپت را اضافه می‌کند و `files/` را روی آن می‌ریزد. در ویندوز از WSL یا یک ماشین/سرور لینوکس استفاده کنید.
+هر zip رسمی با فایل `.dgst` پروژه بررسی می‌شود؛ برای MIPS ۳۲ بیتی نسخهٔ soft-float برداشته می‌شود (userland MIPS در OpenWrt soft-float است).
 
-## آزمون‌هایی که می‌توانید اجرا کنید
+## آزمون‌ها
+
+هر سه مجموعه مولدهای ucode و ناظر **واقعی** را در محیطی ایزوله زیر `/tmp` با `nft`، `ip`، `uci` ساختگی اجرا می‌کنند و هرگز به تنظیمات شبکه دست نمی‌زنند. روی روتر، یا روی PC در کانتینرهای rootfs خود OpenWrt اجرا کنید (CI همین کار را می‌کند):
 
 ```sh
-sh -n files/usr/sbin/xguardd          # نحو هر اسکریپت shell (CI همه را انجام می‌دهد)
-tests/sim-supervisor.sh               # یک روتر (یا هر دستگاه OpenWrt/ucode) لازم دارد: ابتدای فایل را ببینید
+for v in 22.03.7 23.05.5 24.10.4 25.12.0; do
+  docker run --rm -v "$PWD:/x:ro" openwrt/rootfs:x86-64-$v sh -c '
+    mkdir -p /var/lock /tmp/xgsim/lib /tmp/xgacct/lib /tmp/xgfeat/lib
+    for d in xgsim xgacct xgfeat; do cp /x/files/usr/lib/xguard/* /tmp/$d/lib/; done
+    cp /x/files/usr/sbin/xguardd /tmp/xgsim/lib/
+    sh /x/tests/test-features.sh; sh /x/tests/test-acct.sh; sh /x/tests/sim-supervisor.sh'
+done
 ```
-`sim-supervisor.sh` همان `xguardd`، `core.uc` و `gen.uc` واقعی را در sandbox زیر `/tmp/xgsim` با `nft`، `ip`، `uci`، `nc`، `date`، `uclient-fetch` جعلی و یک xray جعلی اجرا می‌کند — به تنظیمات شبکه دست نمی‌زند.
 
-کانفیگ‌های تولیدی xray را با باینری واقعی بررسی کنید (هر پلتفرم):
+| مجموعه | چه چیزی |
+|---|---|
+| `test-features.sh` | مسدودسازی هر کاربر (nft، xray، گروه‌بندی nftset در dnsmasq)، مسیر xray در هر حالت، نگاشت CPU به نسخهٔ Xray، تشخیص WAN، سقف حافظه |
+| `test-acct.sh` | شمارش مصرف، سهمیه، گزارش، ماندگاری |
+| `sim-supervisor.sh` | ناظر: guard، failover، ری‌استارت پس از کرش، hold/به‌روزرسانی، غیرفعال‌سازی |
+
+بررسی کانفیگ تولیدشدهٔ xray با باینری واقعی:
 ```sh
-XGUARD_CONFDIR=<پوشه‌ای که فایلی به نام "xguard" دارد> ucode files/usr/lib/xguard/gen.uc xray <node-id> > cfg.json   # روی دستگاه دارای ucode
+XGUARD_CONFDIR=<پوشه‌ای که فایلی به نام xguard دارد> ucode files/usr/lib/xguard/gen.uc xray <node-id> > cfg.json
 xray run -test -c cfg.json
 ```
-`tests/xguard.sample` نمونهٔ `/etc/config/xguard` با یک نود از هر نوع است.
 
-## بردهای دیگر
+## نکات سازگاری (برای مشارکت‌کنندگان)
 
-فقط `xiaomi_mi-router-4a-gigabit` ساخته و آزمایش شده. برای برد MT7621 دیگری با ≥۱۲۸ مگابایت RAM مقدار `PROFILE` را در `tools/build-image.sh` عوض کنید (فهرست: `make info` داخل ImageBuilder) و مطمئن شوید target برابر `ramips/mt7621` است. معماری CPU دیگر هم ImageBuilder مناسب **و** zip مناسب Xray-core را می‌خواهد (`build-xray.sh` مقدار `mips32le` / `xray_softfloat` را ثابت دارد). کمتر از ۱۲۸ مگابایت RAM توصیه نمی‌شود؛ فضای فلش هم باید ایمیج را بگیرد (پارتیشن 4A برابر ۱۴.۵ مگابایت است؛ ایمیج حدود ۸.۳ مگابایت).
-
-## اجزا چگونه به هم وصل‌اند (برای مشارکت‌کنندگان)
-
-- `gen.uc xray|nft|lockdown|…` (ucode) فایل `/etc/config/xguard` را به کانفیگ JSON xray و ruleset nftables تبدیل می‌کند؛ `links.uc` لینک‌های اشتراک را parse می‌کند.
-- `xguardd` (POSIX sh، busybox ash) ناظر است؛ `files/etc/init.d/xguard` (procd) آن را با respawn بی‌پایان اجرا می‌کند. busybox این target **ندارد**: `pkill`، `nc -w`، `sleep` اعشاری، `unzip`؛ و `kill -0` روی zombie موفق می‌شود — از `pid_alive` استفاده کنید.
-- ماژول‌های ucode از لیست `export { … };` و importهای نسبی (`./core.uc`) استفاده می‌کنند.
-- صفحهٔ وب یک فایل ایستاست که از طریق `/ubus` با `rpcd` (پلاگین `xguard.uc`) حرف می‌زند.
+- **ucode نسخهٔ 2022 (OpenWrt 22.03):** `cursor.foreach()` بسته را لود نمی‌کند — همیشه از `xg_cursor()` در `core.uc` استفاده کنید (که `load()` را صدا می‌زند)؛ تابع `slice()` وجود ندارد — از `aslice()` استفاده کنید؛ `json(null)` خطا می‌دهد. هر تابع باید قبل از تابعی که صدایش می‌زند تعریف شود (hoisting نیست).
+- **کانفیگ xray:** outboundها به شکل کلاسیک `vnext` / `servers` تولید می‌شوند (`compat_outbound()` در `core.uc`) که همهٔ نسخه‌های xray آن را می‌خوانند؛ شکل تخت فقط درونی است (خوانندهٔ لینک، صفحهٔ وب).
+- **busybox** این‌ها را ندارد: `pkill`، `nc -w`، `unzip`، `sleep` اعشاری؛ `kill -0` روی zombie هم موفق است — از `pid_alive` استفاده کنید. الگوی `pgrep -f` نباید با خط فرمان خود فراخوان مطابقت کند.
+- **uclient-fetch** شکست در resolve نام را «Operation not permitted» گزارش می‌کند. وقتی xguard روشن است روتر از تونل resolve می‌کند؛ دانلودکننده در مدت دانلود از طریق فایل servers در dnsmasq (`/tmp/xguard/dnsmasq.servers`) برای هر دامنه upstream جدا اضافه می‌کند.
+- `gen.uc xray|nft|lockdown|nftsets|wanifs|arch|xraybin|…` فایل `/etc/config/xguard` را به JSON xray و قوانین nftables تبدیل می‌کند؛ `links.uc` لینک‌ها را می‌خواند؛ `acctlib.uc` شمارش مصرف را انجام می‌دهد؛ صفحهٔ وب یک فایل ایستا است که از راه `/ubus` با افزونهٔ `xguard.uc` در `rpcd` حرف می‌زند.

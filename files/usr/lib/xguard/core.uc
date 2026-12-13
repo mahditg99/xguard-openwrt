@@ -4,7 +4,7 @@
 // Pure-ish: only reads UCI, /tmp/dhcp.leases and /tmp/xguard/* and returns strings/objects.
 
 import { cursor } from 'uci';
-import { readfile } from 'fs';
+import { readfile, popen } from 'fs';
 import { parse_link } from './links.uc';
 
 const RUN = '/tmp/xguard';
@@ -12,6 +12,17 @@ const MARK = '0x58000000';
 
 function isnan(x) {
 	return type(x) == 'double' && x != x;
+}
+
+// slice() is not a builtin before ucode 2023 (OpenWrt 22.03): array slice with JS semantics (negative = from the end)
+function aslice(a, start, end) {
+	let n = length(a);
+	start = (start == null) ? 0 : (start < 0 ? max(n + start, 0) : min(start, n));
+	end = (end == null) ? n : (end < 0 ? max(n + end, 0) : min(end, n));
+	let r = [];
+	for (let i = start; i < end; i++)
+		push(r, a[i]);
+	return r;
 }
 
 function arr(v) {
@@ -93,10 +104,18 @@ function bypass_split(list) {
 	return r;
 }
 
-function load_config() {
+// UCI cursor on xguard's config. The package is loaded explicitly: the uci module of OpenWrt 22.03 (ucode 2022)
+// does not load it on foreach() and silently iterates over nothing.
+function xg_cursor() {
 	let dir = getenv('XGUARD_CONFDIR');	// test hook
 	let c = dir ? cursor(dir, dir + '/.save') : cursor();
-	let cfg = { main: {}, nodes: [], ifaces: [], devices: [], bypass: [], block: [], limits: [], quotas: [] };
+	c.load('xguard');
+	return c;
+}
+
+function load_config() {
+	let c = xg_cursor();
+	let cfg = { main: {}, nodes: [], ifaces: [], devices: [], bypass: [], block: [], limits: [], quotas: [], ublocks: [] };
 
 	c.foreach('xguard', 'main', (s) => { cfg.main = s; });
 	c.foreach('xguard', 'node', (s) => { if (s.enabled != '0') push(cfg.nodes, s); });
@@ -106,9 +125,143 @@ function load_config() {
 	c.foreach('xguard', 'limit', (s) => { push(cfg.limits, s); });
 	c.foreach('xguard', 'quota', (s) => { push(cfg.quotas, s); });
 	c.foreach('xguard', 'block', (s) => { for (let x in arr(s.target)) push(cfg.block, x); });
+	c.foreach('xguard', 'ublock', (s) => { if (s.enabled != '0') push(cfg.ublocks, s); });
 
 	cfg.main.enabled = (mget(cfg.main, 'enabled', '0') == '1');
 	return cfg;
+}
+
+// ------------------------------------------------------------- device / platform
+
+function readfile_env(env, path) {
+	return readfile(getenv(env) || path) || '';
+}
+
+// MemTotal in kB (XGUARD_MEMINFO = test hook)
+function mem_total_kb() {
+	let m = match(readfile_env('XGUARD_MEMINFO', '/proc/meminfo'), /MemTotal:[ \t]+([0-9]+)/);
+	return m ? int(m[1]) : 131072;
+}
+
+// Go soft memory limit / RSS restart threshold (MiB). Empty options = sized from the router's RAM:
+// 128 MB boards (4A Gigabit) keep the tight values xguard was built with, bigger ones get room to breathe.
+function mem_limits(m) {
+	let tot = mem_total_kb();
+	let auto = (tot <= 160000) ? [ 28, 46 ] : (tot <= 300000) ? [ 64, 110 ] : (tot <= 600000) ? [ 128, 200 ] : [ 256, 400 ];
+	return { limit: mint(m, 'mem_limit', auto[0]), kill: mint(m, 'rss_kill', auto[1]) };
+}
+
+// Name of the official Xray-core build for this CPU (the suffix of Xray-linux-<arch>.zip; also what our xray-<arch>.gz
+// release assets are called). Derived from DISTRIB_ARCH (package architecture), which also tells the ARM generation.
+function xray_arch() {
+	let a = match(readfile_env('XGUARD_RELEASE', '/etc/openwrt_release'), /DISTRIB_ARCH='?([A-Za-z0-9_.+-]+)/);
+	a = a ? a[1] : '';
+	let rules = [
+		[ /^aarch64/, 'arm64-v8a' ],
+		[ /^arm_(cortex-a|neoverse)/, 'arm32-v7a' ],
+		[ /^arm_(arm1176|mpcore)/, 'arm32-v6' ],
+		[ /^arm_/, 'arm32-v5' ],
+		[ /^mips64el/, 'mips64le' ],
+		[ /^mips64/, 'mips64' ],
+		[ /^mipsel/, 'mips32le' ],
+		[ /^mips/, 'mips32' ],
+		[ /^x86_64/, '64' ],
+		[ /^i[3-6]86/, '32' ],
+		[ /^riscv64/, 'riscv64' ],
+		[ /^loongarch64/, 'loong64' ]
+	];
+	for (let r in rules)
+		if (match(a, r[0]))
+			return r[1];
+	return '';
+}
+
+// Where the xray binary lives:  ram    = tmpfs, re-fetched after every boot (default; nothing written to flash)
+//                               flash  = on the router's own storage, survives reboots, frees ~30 MB of RAM
+//                               system = an existing binary (e.g. the xray-core package), never replaced by xguard
+const FLASH_XRAY = '/usr/share/xguard/xray';
+
+function xray_storage(m) {
+	let s = mget(m, 'xray_storage', 'ram');
+	return (s in [ 'ram', 'flash', 'system' ]) ? s : 'ram';
+}
+
+function xray_bin(m, storage) {
+	storage = storage || xray_storage(m);
+	if (storage == 'flash')
+		return getenv('XGUARD_FLASH_XRAY') || FLASH_XRAY;
+	if (storage == 'system')
+		return mget(m, 'xray_path', '/usr/bin/xray');
+	return (getenv('XGUARD_RUN') || RUN) + '/xray';
+}
+
+// Interfaces that face the internet (the kill-switch drops VPN clients towards them). `list wan_if` wins; without
+// it they are found from the firewall: the networks of every masquerading zone (that is what "wan" means in
+// OpenWrt, whatever the uplink is: a wan port, PPPoE, a Wi-Fi client link, USB tethering ...), plus the device that
+// carries the default route right now. Names that do not exist (yet) are harmless in an nft ifname set.
+function wan_ifaces(m) {
+	let fixed = filter(arr(m.wan_if), (x) => match(x, RE_IFACE));
+	if (length(fixed))
+		return fixed;
+	let r = [];
+	let add = (x) => { if (type(x) == 'string' && match(x, RE_IFACE) && !(x in r) && x != 'lo' && !match(x, /^br-lan/)) push(r, x); };
+	let nets = [];
+	let dir = getenv('XGUARD_CONFDIR');
+	let c = dir ? cursor(dir, dir + '/.save') : cursor();
+	c.load('firewall');
+	c.load('network');
+	c.load('wireless');
+	c.foreach('firewall', 'zone', (z) => {
+		if (z.masq == '1')
+			for (let n in arr(z.network))
+				for (let x in split(n, /[ \t]+/))
+					if (x != '' && !(x in nets))
+						push(nets, x);
+	});
+	for (let n in nets) {
+		let s = c.get_all('network', n);
+		if (!s)
+			continue;
+		let p = s.proto || '';
+		if (p == 'pppoe' || p == 'pppoa' || p == 'pptp' || p == 'l2tp')
+			add(p + '-' + n);
+		else if (p == 'wireguard' || p == '3g' || p == 'qmi' || p == 'ncm')
+			add(n);
+		add(s.device);
+		add(s.ifname);	// before 21.02
+	}
+	// Wi-Fi client uplinks: their device name is only known once they are up; this is the name OpenWrt gives them
+	c.foreach('wireless', 'wifi-iface', (w) => {
+		if (w.mode == 'sta' && w.network && length(filter(split('' + w.network, /[ \t]+/), (x) => x in nets)))
+			add(w.ifname);
+	});
+	// live state: the real layer-3 devices of those networks and of the default route
+	let st = readfile_env('XGUARD_WANSTATE', '');
+	if (st == '' && !dir) {
+		let p = popen('ubus -S call network.interface dump 2>/dev/null', 'r');
+		if (p) {
+			st = p.read('all') || '';
+			p.close();
+		}
+	}
+	let j = null;
+	try { j = json(st); } catch (e) {}
+	let ifs = (type(j) == 'object' && type(j.interface) == 'array') ? j.interface : [];
+	for (let i in ifs)
+		if (i.interface in nets) {
+			add(i.l3_device);
+			add(i.device);
+		}
+	// no masquerading zone at all (unusual firewall setup): fall back to whatever carries the default route.
+	// Not combined with the zones: a LAN network with a static gateway also has a "default route".
+	if (!length(r))
+		for (let i in ifs)
+			for (let rt in (type(i.route) == 'array' ? i.route : []))
+				if (rt.target == '0.0.0.0' && rt.mask == 0 && i.interface != 'loopback')
+					add(i.l3_device);
+	if (!length(r))
+		r = [ 'wan' ];
+	return r;
 }
 
 // preferred node first, then the other enabled nodes in config order
@@ -125,6 +278,115 @@ function node_by_id(cfg, id) {
 		if (sid(n) == id)
 			return n;
 	return null;
+}
+
+// clients seen today, written by the accounting harvester (acctlib.uc): "ip dev mac" per line, "-" = unknown.
+// Needed because dhcp.leases is empty after a reboot until every client renews, and static clients never appear there.
+function known_clients() {
+	let r = [];
+	for (let line in split(readfile((getenv('XGUARD_RUN') || RUN) + '/acct/known') || '', '\n')) {
+		let f = split(line, ' ');
+		if (length(f) >= 3 && match(f[0], RE_IP))
+			push(r, { ip: f[0], dev: f[1], mac: lc(f[2]) });
+	}
+	return r;
+}
+
+function lease_ips(mac) {
+	let ips = [];
+	let txt = readfile(getenv('XGUARD_LEASES') || '/tmp/dhcp.leases');
+	mac = lc(mac);
+	for (let line in split(txt || '', '\n')) {
+		let f = split(line, ' ');
+		if (length(f) >= 3 && lc(f[1]) == mac && match(f[2], RE_IP))
+			push(ips, f[2]);
+	}
+	for (let c in known_clients())
+		if (c.mac == mac && !(c.ip in ips))
+			push(ips, c.ip);
+	return ips;
+}
+
+// ------------------------------------------------------------- per-user blacklists
+//
+// `config ublock`: destinations one client (IP or MAC) may not reach; everybody else is unaffected.
+//   IPv4/CIDR targets  -> nft set ub<N>_ip, dropped in prerouting for that client only
+//   domain targets     -> nft set ub<N>_dyn holding the addresses those names resolve to: filled by dnsmasq (nftset=,
+//                         dnsmasq-full >= 2.87) the moment it gets the answer, and by the harvester from the DNS query log
+//                         (cached answers, older dnsmasq); dropped for that client only. On top of that, tunnelled (VPN)
+//                         connections of that client are refused by xray from the sniffed TLS/HTTP name (source + domain
+//                         rule), which also covers keyword: entries and clients that use their own DNS.
+// The global blacklist (config block) wins: its domains never resolve for anybody.
+
+// -> [ { idx, key, name, ips, match: [nft client matches], doms: [xray form], dnsdoms: [plain names], cidrs } ]
+function ublock_targets(cfg) {
+	let r = [];
+	let global = bypass_split(cfg.block).domains;
+	for (let s in cfg.ublocks) {
+		let key, ips, mt;
+		if (s.ip && match(s.ip, RE_IP)) {
+			key = 'ip:' + s.ip;
+			ips = [ s.ip ];
+			mt = 'ip saddr ' + s.ip;
+		} else if (s.mac && match(s.mac, RE_MAC)) {
+			key = 'mac:' + lc(s.mac);
+			ips = lease_ips(s.mac);
+			mt = 'ether saddr ' + lc(s.mac);
+		} else
+			continue;
+		let t = bypass_split(arr(s.target));
+		if (!length(t.ips) && !length(t.domains))
+			continue;
+		let dnsdoms = [];
+		for (let d in t.domains) {
+			let m = match(d, /^(domain|full):(.+)$/);
+			if (m && !(('domain:' + m[2]) in global) && !(d in global))
+				push(dnsdoms, m[2]);
+		}
+		push(r, { idx: length(r) + 1, key: key, name: s.name || key, ips: ips, match: mt,
+			doms: t.domains, dnsdoms: dnsdoms, cidrs: t.ips });
+	}
+	return r;
+}
+
+// dnsmasq applies only ONE nftset= line to a name (the longest matching domain), so a domain needed by several sets
+// (exempted and blocked for someone, or blocked for two users) must appear in one line that lists all of them.
+// -> { groups: [ { sets: [..], doms: [..] } ], sig: { set: "sorted domains" } }
+function nftset_groups(cfg) {
+	let need = {};
+	let order = [];
+	let add = (d, set) => {
+		if (!need[d]) {
+			need[d] = [];
+			push(order, d);
+		}
+		if (!(set in need[d]))
+			push(need[d], set);
+	};
+	let blocked = bypass_split(cfg.block).domains;
+	for (let d in bypass_split(cfg.bypass).domains) {
+		let m = match(d, /^(domain|full):(.+)$/);
+		if (m && !(('domain:' + m[2]) in blocked))
+			add(m[2], 'bypass_dyn');
+	}
+	for (let u in ublock_targets(cfg))
+		for (let d in u.dnsdoms)
+			add(d, 'ub' + u.idx + '_dyn');
+	let groups = {}, gorder = [], sig = {};
+	for (let d in order) {
+		let k = join(',', sort(need[d]));
+		if (!groups[k]) {
+			groups[k] = [];
+			push(gorder, k);
+		}
+		push(groups[k], d);
+		for (let s in need[d])
+			push(sig[s] || (sig[s] = []), d);
+	}
+	// sorted: reordering the configuration must not look like a change (that would flush the set)
+	for (let s in keys(sig))
+		sig[s] = join(' ', sort(sig[s]));
+	return { groups: map(gorder, (k) => ({ sets: split(k, ','), doms: groups[k] })), sig: sig };
 }
 
 // ---------------------------------------------------------------- xray config
@@ -163,6 +425,51 @@ function node_chain(node, main) {
 	return chain;
 }
 
+// xguard keeps outbounds in xray's flat form (settings.address/port/id ...: what the link parser and the web UI edit),
+// which only xray >= 25.3 understands. The generated config uses the classic vnext/servers form instead: every xray
+// version reads it, including older binaries from OpenWrt feeds (22.03: 1.8.x, 23.05: 24.12) or an installed
+// xray-core package (xray_storage system).
+function compat_outbound(o) {
+	let st = o.settings;
+	if (type(st) != 'object' || st.address == null || st.vnext != null || st.servers != null)
+		return o;
+	let srv = { address: st.address, port: st.port };
+	let u = {};
+	let rest = {};
+	switch (o.protocol) {
+	case 'vless':
+	case 'vmess':
+		for (let k in keys(st))
+			if (!(k in [ 'address', 'port' ]))
+				u[k] = st[k];
+		if (u.flow === '')
+			delete u.flow;
+		srv.users = [ u ];
+		o.settings = { vnext: [ srv ] };
+		break;
+	case 'trojan':
+	case 'shadowsocks':
+		for (let k in keys(st))
+			if (!(k in [ 'address', 'port' ]))
+				srv[k] = st[k];
+		if (srv.flow === '')
+			delete srv.flow;
+		o.settings = { servers: [ srv ] };
+		break;
+	case 'socks':
+	case 'http':
+		for (let k in keys(st))
+			if (!(k in [ 'address', 'port', 'user', 'pass' ]))
+				rest[k] = st[k];
+		if (st.user != null && st.user !== '')
+			srv.users = [ { user: st.user, pass: st.pass || '' } ];
+		rest.servers = [ srv ];
+		o.settings = rest;
+		break;
+	}
+	return o;
+}
+
 // plain IPv4 resolver outside the tunnel: the WAN's upstream (resolv.conf.auto), else bootstrap_dns
 function local_dns(m) {
 	for (let f in [ '/tmp/resolv.conf.d/resolv.conf.auto', '/tmp/resolv.conf.auto' ]) {
@@ -187,7 +494,8 @@ function gen_xray(cfg, node) {
 	let blk = bypass_split(cfg.block);
 	for (let b in blk.bad)
 		warn(sprintf('xguard: ignoring invalid blacklist entry "%s"\n', b));
-	let sniff = (mget(m, 'sniffing', '0') == '1') || length(bp.domains) > 0 || length(blk.domains) > 0;
+	let ubs = filter(ublock_targets(cfg), (u) => length(u.doms) && length(u.ips));
+	let sniff = (mget(m, 'sniffing', '0') == '1') || length(bp.domains) > 0 || length(blk.domains) > 0 || length(ubs) > 0;
 	let sn = (protos) => sniff ? { enabled: true, destOverride: protos, routeOnly: true } : { enabled: false };
 	let is_ssh = (mget(node, 'type', 'link') == 'ssh');
 	let dns_bypass = trim(mget(m, 'dns_bypass', ''));
@@ -222,6 +530,9 @@ function gen_xray(cfg, node) {
 	// the blacklist wins over everything else, including the exempted domains below
 	if (length(blk.domains))
 		push(rules, { type: 'field', domain: blk.domains, outboundTag: 'block' });
+	// per-user blacklists: only that client's tunnelled connections (the source address survives the redirect)
+	for (let u in ubs)
+		push(rules, { type: 'field', source: u.ips, domain: u.doms, outboundTag: 'block' });
 	let dns_servers = [];
 	if (length(boot_hosts)) {
 		let boot_ips = filter(split(trim(mget(m, 'bootstrap_dns', '1.1.1.1 8.8.8.8')), /[ ,]+/), (x) => match(x, RE_IP));
@@ -251,6 +562,9 @@ function gen_xray(cfg, node) {
 	// drop QUIC so browsers fall back to TCP quickly (always for nodes without UDP, i.e. ssh)
 	if (is_ssh || mget(m, 'block_quic', '1') == '1')
 		push(rules, { type: 'field', network: 'udp', port: '443', outboundTag: 'block' });
+
+	for (let o in chain)
+		compat_outbound(o);
 
 	let conf = {
 		log: { loglevel: mget(m, 'log_level', 'warning'), access: 'none', error: RUN + '/xray.log' },
@@ -322,33 +636,6 @@ function set_decl(name, typ, items, flags) {
 	if (length(items))
 		s += '\t\telements = { ' + join(', ', items) + ' }\n';
 	return s + '\t}\n';
-}
-
-// clients seen today, written by the accounting harvester (acctlib.uc): "ip dev mac" per line, "-" = unknown.
-// Needed because dhcp.leases is empty after a reboot until every client renews, and static clients never appear there.
-function known_clients() {
-	let r = [];
-	for (let line in split(readfile((getenv('XGUARD_RUN') || RUN) + '/acct/known') || '', '\n')) {
-		let f = split(line, ' ');
-		if (length(f) >= 3 && match(f[0], RE_IP))
-			push(r, { ip: f[0], dev: f[1], mac: lc(f[2]) });
-	}
-	return r;
-}
-
-function lease_ips(mac) {
-	let ips = [];
-	let txt = readfile(getenv('XGUARD_LEASES') || '/tmp/dhcp.leases');
-	mac = lc(mac);
-	for (let line in split(txt || '', '\n')) {
-		let f = split(line, ' ');
-		if (length(f) >= 3 && lc(f[1]) == mac && match(f[2], RE_IP))
-			push(ips, f[2]);
-	}
-	for (let c in known_clients())
-		if (c.mac == mac && !(c.ip in ips))
-			push(ips, c.ip);
-	return ips;
 }
 
 function ip_num(ip) {
@@ -545,9 +832,7 @@ function gen_nft(cfg, seeds) {
 	// global policy: 'direct' = nothing is proxied unless chosen (vpn interfaces / vpn devices);
 	//                'vpn'    = every client (everything not coming from WAN) is proxied unless exempted (direct interfaces / direct devices)
 	let dmode = (mget(m, 'default_mode', 'direct') == 'vpn') ? 'vpn' : 'direct';
-	let wan = filter(arr(m.wan_if), (x) => match(x, RE_IFACE));
-	if (!length(wan))
-		wan = [ 'wan' ];
+	let wan = wan_ifaces(m);
 
 	for (let i in cfg.ifaces) {
 		if (i.mode == 'vpn')
@@ -592,8 +877,23 @@ function gen_nft(cfg, seeds) {
 	// Blacklisted domains are refused by dnsmasq (and by xray for tunnelled connections), see xguardd / gen_xray.
 	let blocked_ips = bypass_split(cfg.block).ips;
 	o += set_decl('block4', 'ipv4_addr', blocked_ips, 'interval\n\t\tauto-merge');
+	// per-user blacklists, see ublock_targets(); prerouting = before the redirect to xray, so it covers VPN and direct
+	let ub_rules = '';
+	let ub_seed = (seeds && type(seeds.ub) == 'object') ? seeds.ub : {};
+	for (let u in ublock_targets(cfg)) {
+		if (length(u.cidrs)) {
+			o += set_decl('ub' + u.idx + '_ip', 'ipv4_addr', u.cidrs, 'interval\n\t\tauto-merge');
+			ub_rules += sprintf('\t\t%s ip daddr @ub%d_ip counter drop\n', u.match, u.idx);
+		}
+		if (length(u.doms)) {
+			let sd = filter(type(ub_seed['ub' + u.idx + '_dyn']) == 'array' ? ub_seed['ub' + u.idx + '_dyn'] : [], (x) => match(x, RE_IP));
+			o += sprintf('\tset ub%d_dyn {\n\t\ttype ipv4_addr\n\t\tflags dynamic,timeout\n\t\ttimeout 12h\n\t\tsize 4096\n%s\t}\n', u.idx,
+				length(sd) ? '\t\telements = { ' + join(', ', sd) + ' }\n' : '');
+			ub_rules += sprintf('\t\t%s ip daddr @ub%d_dyn counter drop\n', u.match, u.idx);
+		}
+	}
 	o += '\tchain block_pre {\n\t\ttype filter hook prerouting priority -175; policy accept;\n'
-		+ '\t\tfib daddr type local return\n\t\tiifname != @wan_ifs ip daddr @block4 counter drop\n\t}\n';
+		+ '\t\tfib daddr type local return\n\t\tiifname != @wan_ifs ip daddr @block4 counter drop\n' + ub_rules + '\t}\n';
 	o += '\tchain dyn_keep {\n\t\ttype filter hook prerouting priority -170; policy accept;\n'
 		+ '\t\tip daddr @bypass_dyn update @bypass_dyn { ip daddr timeout 12h }\n\t}\n';
 
@@ -679,9 +979,7 @@ function gen_lockdown(cfg) {
 
 	let vpn_if = [], block_if = [], direct_if = [], vpn_ip = [], vpn_mac = [], direct_ip = [], direct_mac = [];
 	let dmode = (mget(cfg.main, 'default_mode', 'direct') == 'vpn') ? 'vpn' : 'direct';
-	let wan = filter(arr(cfg.main.wan_if), (x) => match(x, RE_IFACE));
-	if (!length(wan))
-		wan = [ 'wan' ];
+	let wan = wan_ifaces(cfg.main);
 	for (let i in cfg.ifaces) {
 		if (i.mode == 'vpn')
 			push(vpn_if, sprintf('"%s"', i.name));
@@ -744,4 +1042,4 @@ function parse_vars(txt) {
 	return r;
 }
 
-export { local_dns, classify_bypass, bypass_split, load_config, ordered_nodes, node_by_id, node_chain, gen_xray, gen_nft, gen_lockdown, parse_vars, quota_targets, num, known_clients, in_net, ip_num };
+export { aslice, xg_cursor, mem_total_kb, mem_limits, xray_arch, xray_storage, xray_bin, wan_ifaces, ublock_targets, nftset_groups, local_dns, classify_bypass, bypass_split, load_config, ordered_nodes, node_by_id, node_chain, gen_xray, gen_nft, gen_lockdown, parse_vars, quota_targets, num, known_clients, in_net, ip_num };

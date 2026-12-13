@@ -1,15 +1,20 @@
 #!/bin/sh
 # xguardctl - small command line helper
 
-RUN=/tmp/xguard
-LIB=/usr/lib/xguard
+RUN=${XGUARD_RUN:-/tmp/xguard}
+LIB=${XGUARD_LIB:-/usr/lib/xguard}
+gen() { ucode $LIB/gen.uc "$@"; }
+XB=$(gen xraybin 2>/dev/null)
+[ -n "$XB" ] || XB=$RUN/xray
+# flash was full: the supervisor keeps xray in RAM (see xguardd xray_locate)
+[ "$(gen storage 2>/dev/null)" = flash ] && [ -f $RUN/flash-full ] && [ ! -x "$XB" ] && XB=$(gen xraybin ram)
 
 case "$1" in
 status)
 	if [ -f $RUN/state ]; then
 		# the version comes from the binary itself: the state file is stale while the supervisor is idle
 		grep -v '^xray_version=' $RUN/state
-		[ -x $RUN/xray ] && echo "xray_version=$($RUN/xray version 2>/dev/null | head -n1)"
+		[ -x "$XB" ] && echo "xray_version=$("$XB" version 2>/dev/null | head -n1)"
 	else
 		echo "status=not-running"
 	fi
@@ -34,10 +39,41 @@ genkey)
 	[ -f /etc/xguard/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C xguard-router -f /etc/xguard/id_ed25519
 	cat /etc/xguard/id_ed25519.pub
 	;;
+arch)
+	# the Xray-core build this router needs (Xray-linux-<arch>.zip, release asset xray-<arch>.gz)
+	gen arch
+	;;
+wan)
+	# interfaces treated as internet uplinks (configured list wan_if, or detected from the firewall)
+	gen wanifs
+	;;
+fetch-xray)
+	# download xray now from the configured sources into its configured place (also while xguard is disabled)
+	[ "$(gen storage)" = system ] && { echo "xray_storage is system: xguard uses $XB and does not download it" >&2; exit 1; }
+	[ -n "$(gen sources)" ] || { echo "no download source configured (uci add_list xguard.main.source=github)" >&2; exit 1; }
+	if [ "$(gen get enabled 0)" = 1 ] && [ -f $RUN/lock ] && pgrep -f /usr/sbin/xguardd >/dev/null 2>&1; then
+		echo update-xray > $RUN/cmd
+		echo "requested: the supervisor downloads xray now (see xguardctl status / logs)"
+		exit 0
+	fi
+	# flash cannot always hold two copies: the old binary goes first
+	rm -f "$XB"
+	if /usr/libexec/xguard/fetch "$XB"; then
+		"$XB" version 2>/dev/null | head -n1 > $RUN/xray.version
+		echo "xray installed in $XB: $(head -n1 $RUN/xray.version)"
+	else
+		rc=$?
+		[ $rc = 3 ] && echo "not enough space in $(dirname "$XB") (choose xray_storage ram)" >&2
+		echo "download failed (see logread | grep xguard-fetch)" >&2
+		exit 1
+	fi
+	;;
 push-xray)
-	# usage (from a PC):  cat xray.gz | ssh root@router xguardctl push-xray <sha256-of-uncompressed-binary>
-	# tmpfs cannot hold two copies, so the running xray is stopped and removed first.
-	mkdir -p $RUN
+	# usage (from a PC):  cat xray-<arch>.gz | ssh root@router xguardctl push-xray <sha256-of-uncompressed-binary>
+	# Installs into the configured place (RAM or flash). Neither tmpfs on small routers nor flash can always hold two
+	# copies, so the running xray is stopped and removed first.
+	[ "$(gen storage)" = system ] && { cat >/dev/null; echo "xray_storage is system: xguard uses $XB, push refused" >&2; exit 1; }
+	mkdir -p $RUN "$(dirname "$XB")"
 	touch $RUN/hold
 	echo update-xray > $RUN/cmd
 	# the supervisor must consume the command BEFORE the new binary lands, otherwise it deletes it afterwards
@@ -45,19 +81,22 @@ push-xray)
 	while [ $i -lt 45 ] && [ -e $RUN/cmd ]; do sleep 1; i=$((i+1)); done
 	rm -f $RUN/cmd
 	i=0
-	while [ $i -lt 30 ] && { [ -e $RUN/xray ] || pgrep -x xray >/dev/null 2>&1; }; do sleep 1; i=$((i+1)); done
-	rm -f $RUN/xray $RUN/xray.new
-	if ! gunzip -c > $RUN/xray.new; then rm -f $RUN/xray.new $RUN/hold; echo "gunzip failed" >&2; exit 1; fi
+	while [ $i -lt 30 ] && { [ -e "$XB" ] || pgrep -f 'run -c /tmp/xguard/config.json' >/dev/null 2>&1; }; do sleep 1; i=$((i+1)); done
+	# after update-xray the supervisor may have moved on from a full flash to RAM: re-read the target
+	[ "$(gen storage)" = flash ] && [ ! -f $RUN/flash-full ] && XB=$(gen xraybin flash)
+	N="$XB.new"
+	rm -f "$XB" "$N"
+	if ! gunzip -c > "$N"; then rm -f "$N" $RUN/hold; echo "gunzip failed (not enough space in $(dirname "$XB")?)" >&2; exit 1; fi
 	if [ -n "$2" ]; then
-		got=$(sha256sum $RUN/xray.new | cut -d' ' -f1)
-		[ "$got" = "$2" ] || { rm -f $RUN/xray.new $RUN/hold; echo "sha256 mismatch ($got)" >&2; exit 1; }
+		got=$(sha256sum "$N" | cut -d' ' -f1)
+		[ "$got" = "$2" ] || { rm -f "$N" $RUN/hold; echo "sha256 mismatch ($got)" >&2; exit 1; }
 	fi
-	chmod 755 $RUN/xray.new
-	$RUN/xray.new version >/dev/null 2>&1 || { rm -f $RUN/xray.new $RUN/hold; echo "binary does not run on this device" >&2; exit 1; }
-	mv $RUN/xray.new $RUN/xray
-	$RUN/xray version 2>/dev/null | head -n1 > $RUN/xray.version
+	chmod 755 "$N"
+	"$N" version >/dev/null 2>&1 || { rm -f "$N" $RUN/hold; echo "binary does not run on this device (needs the $(gen arch) build)" >&2; exit 1; }
+	mv "$N" "$XB"
+	"$XB" version 2>/dev/null | head -n1 > $RUN/xray.version
 	rm -f $RUN/hold
-	echo "xray installed in RAM: $($RUN/xray version | head -n1)"
+	echo "xray installed in $XB: $("$XB" version | head -n1)"
 	;;
 usage)
 	# today's (or <YYYYMMDD>'s) traffic per client and site, and the quota users: JSON
@@ -72,11 +111,11 @@ usage-clear)
 	;;
 test-config)
 	# check the generated xray config of a node with xray itself
-	[ -x $RUN/xray ] || { echo "no xray in RAM"; exit 1; }
-	ucode $LIB/gen.uc xray "$2" > $RUN/config.test.json && $RUN/xray run -test -c $RUN/config.test.json
+	[ -x "$XB" ] || { echo "no xray at $XB"; exit 1; }
+	gen xray "$2" > $RUN/config.test.json && "$XB" run -test -c $RUN/config.test.json
 	;;
 *)
-	echo "usage: xguardctl status|logs|restart|next|update-xray|enable|disable|genkey|push-xray [sha256]|test-config <node>|usage [day]|usage-reset [key]|usage-clear"
+	echo "usage: xguardctl status|logs|restart|next|update-xray|fetch-xray|enable|disable|genkey|push-xray [sha256]|arch|wan|test-config <node>|usage [day]|usage-reset [key]|usage-clear"
 	exit 1
 	;;
 esac
