@@ -14,17 +14,21 @@
 #   --no-xray                    do not download xray now (xguard downloads it when you enable it)
 #   --keep-dnsmasq               do not replace dnsmasq by dnsmasq-full (exempted domains then switch to the
 #                                direct path a few seconds late; see docs)
+#   --with-ssh                   also install the SSH client (openssh-client, openssh-keygen, sshpass; ~2 MB of flash):
+#                                only needed for SSH-tunnel nodes and ssh:// xray sources
 #   --url <base>                 where to download the package from (default: this release on GitHub)
 #   package-file                 a local xguard_*.ipk / xguard-*.apk (default: next to this script, else download)
 #
-# A per-CPU release bundle (xguard-<tag>-<arch>.tar.gz) also holds xray-<arch>.gz: when it sits next to this script
-# and matches the router's CPU, that xray is installed instead of downloading one.
+# Offline: put install.sh, the package and xray-<arch>.gz (+ .sha256) of your router's CPU into one directory on the
+# router; that xray is then installed instead of downloading one. The package is small (~80 KB); xray is the big part
+# (10-13 MB) and is the only file that depends on the CPU.
 
 REPO='@REPO@'
 TAG='@TAG@'
 STORAGE=
 XRAY=1
 SWAP=1
+SSH=0
 BASE=
 PKGFILE=
 
@@ -37,6 +41,7 @@ while [ $# -gt 0 ]; do
 	--storage=*) STORAGE="${1#*=}"; shift;;
 	--no-xray) XRAY=0; shift;;
 	--keep-dnsmasq) SWAP=0; shift;;
+	--with-ssh) SSH=1; shift;;
 	--url) BASE="$2"; shift 2;;
 	--url=*) BASE="${1#*=}"; shift;;
 	-h|--help) sed -n '2,20p' "$0" 2>/dev/null; exit 0;;
@@ -162,6 +167,12 @@ else
 	fi
 fi
 [ -x /usr/sbin/xguardctl ] || die "xguard is not installed"
+
+if [ $SSH = 1 ]; then
+	say "installing the SSH client"
+	if [ $PM = apk ]; then apk add openssh-client openssh-keygen sshpass >/dev/null 2>&1
+	else opkg install openssh-client openssh-keygen sshpass >/dev/null 2>&1; fi || say "WARNING: could not install the SSH client packages"
+fi
 
 if [ -n "$STORAGE" ]; then
 	uci set xguard.main.xray_storage="$STORAGE"

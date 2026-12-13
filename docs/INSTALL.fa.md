@@ -11,7 +11,7 @@ xguard یک **بسته** است که روی روتری نصب می‌شود که
 | OpenWrt | **22.03، 23.05، 24.10 یا 25.12** (و بعدتر). 22.03 تا 24.10 از `opkg` استفاده می‌کنند ← فایل `.ipk`؛ 25.12 به بعد از `apk` ← فایل `.apk`. OpenWrt 21.02 و قدیمی‌تر پشتیبانی نمی‌شوند: `ucode` و `firewall4` ندارند که xguard روی آن‌ها ساخته شده. |
 | روتر | هر مدلی که OpenWrt پشتیبانی می‌کند، با هر CPU (MIPS، ARM، AArch64، x86، RISC-V). xray-core خودکار برای CPU روتر دانلود می‌شود. آزموده‌شده: **Xiaomi AX3000T** (MediaTek Filogic، aarch64، ۲۵۶ مگابایت)، **Xiaomi 4A Gigabit** (MT7621، mipsel، ۱۲۸ مگابایت). |
 | RAM | حداقل ۱۲۸ مگابایت. با ۱۲۸ مگابایت اگر می‌شود xray را روی فلش بگذارید (بخش ۴)، وگرنه در RAM با zram. |
-| فلش | حدود **۳ تا ۵ مگابایت** جای خالی برای xguard و وابستگی‌هایش (`df -h /overlay`). نگه‌داشتن خود xray روی فلش **۲۵ تا ۳۵ مگابایت** دیگر می‌خواهد. |
+| فلش | خود xguard و وابستگی‌هایی که روی یک روتر معمولی لازم دارد روی هم حدود **۱٫۶ مگابایت** فضا می‌گیرد (حدود ۰٫۶ مگابایت دانلود؛ اعداد برای mipsel با OpenWrt 24.10 — `ip-full`، ماژول‌های `ucode`، `rpcd`، ماژول‌های `uhttpd`، `kmod-nft-tproxy`، `unzip`، `zram-swap`). `dnsmasq-full` جای `dnsmasq` را می‌گیرد و حدود **۱٫۴ مگابایت** اضافه می‌کند (با `--keep-dnsmasq` نصب نشود). کلاینت SSH (OpenSSH + OpenSSL، حدود **۵ مگابایت**) نصب **نمی‌شود** مگر بخواهید (`--with-ssh`): فقط برای نودهای SSH است. xray به‌طور پیش‌فرض روی فلش **نیست** (در RAM است). نگه‌داشتنش روی فلش **۲۵ تا ۳۵ مگابایت** دیگر می‌خواهد. `df -h /overlay` را ببینید. |
 | اینترنت | روتر باید به مخزن بسته‌هایش دسترسی داشته باشد (`opkg update` / `apk update` کار کند) و ساعتش درست باشد. |
 | نود VPN | لینک `vless://` / `vmess://` / `trojan://` / `ss://` / `socks://`، یا JSON خام outbound برای xray، یا یک سرور SSH. |
 
@@ -31,18 +31,18 @@ ssh root@<router> 'sysupgrade -b /tmp/backup.tar.gz && cat /tmp/backup.tar.gz' >
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh
 ```
-**اگر GitHub روی روتر بسته است** (در ایران رایج است): روی PC بستهٔ مخصوص CPU روترتان را از [آخرین Release](../../../releases/latest) بگیرید — `xguard-<tag>-<arch>.tar.gz`؛ دستور `grep DISTRIB_ARCH /etc/openwrt_release` روی روتر می‌گوید کدام (جدول در یادداشت Release: `aarch64_…` ← `arm64-v8a`، `mipsel_…` ← `mips32le`، `mips_…` ← `mips32`، `arm_cortex-a…` ← `arm32-v7a`، `x86_64` ← `64`). هر دو بستهٔ نصبی، `install.sh` و xray-core مخصوص همان CPU در آن است:
+**اگر GitHub روی روتر بسته است** (در ایران رایج است): روی PC از [آخرین Release](../../../releases/latest) این فایل‌ها را بگیرید: `install.sh`، بستهٔ نسخهٔ OpenWrt خودتان (`xguard_*.ipk` برای 22.03 تا 24.10 یا `xguard-*.apk` برای 25.12 به بعد، حدود ۸۰ کیلوبایت) و **xray مخصوص CPU روترتان** — `xray-<arch>.gz` با فایل `.sha256` کنارش (۱۰ تا ۱۳ مگابایت؛ دستور `grep DISTRIB_ARCH /etc/openwrt_release` روی روتر می‌گوید کدام: `aarch64_…` ← `arm64-v8a`، `mipsel_…` ← `mips32le`، `mips_…` ← `mips32`، `arm_cortex-a…` ← `arm32-v7a`، `x86_64` ← `64`؛ جدول کامل در یادداشت Release). همه را در یک پوشه روی روتر کپی کنید و همان‌جا نصب‌کننده را اجرا کنید:
 ```sh
-scp -O xguard-<tag>-<arch>.tar.gz root@<router>:/tmp/
-ssh root@<router> 'cd /tmp && tar xzf xguard-<tag>-<arch>.tar.gz && cd xguard-<tag>-<arch> && sh install.sh'
+scp -O install.sh xguard_*.ipk xray-mips32le.gz xray-mips32le.gz.sha256 root@<router>:/tmp/xg/
+ssh root@<router> 'cd /tmp/xg && sh install.sh'
 ```
-در این حالت نصب‌کننده از بسته و xray محلی استفاده می‌کند؛ روتر فقط برای وابستگی‌ها به مخزن بسته‌های OpenWrt نیاز دارد.
+نصب‌کننده از بستهٔ محلی و xray محلی استفاده می‌کند (بسته برای همهٔ CPUها یکی است؛ فقط xray فرق می‌کند)؛ روتر فقط برای وابستگی‌ها به مخزن بسته‌های OpenWrt نیاز دارد. اگر فلش کم است فایل xray را به `/tmp` (RAM) کپی کنید که با حالت پیش‌فرض `ram` همان‌جا هم می‌ماند.
 
 نصب‌کننده:
 1. نسخهٔ OpenWrt را بررسی می‌کند و `opkg` یا `apk` را انتخاب می‌کند؛
 2. فهرست بسته‌ها را به‌روز می‌کند؛
 3. `dnsmasq` را با **`dnsmasq-full`** عوض می‌کند (فایل `/etc/config/dhcp` دقیقاً همان‌طور که بود می‌ماند؛ همه چیز قبل از حذف نسخهٔ قبلی دانلود می‌شود)؛
-4. xguard **و همهٔ وابستگی‌هایش** را نصب می‌کند (ماژول‌های `ucode`، `rpcd-mod-ucode`، `uhttpd-mod-ubus`، `kmod-nft-tproxy`، `ip-full`، `zram-swap`، `openssh-client`، `sshpass`، `unzip`، …)؛
+4. xguard **و همهٔ وابستگی‌هایش** را نصب می‌کند (ماژول‌های `ucode`، `rpcd-mod-ucode`، `uhttpd-mod-ubus`، `kmod-nft-tproxy`، `ip-full`، `zram-swap`، `unzip`، …؛ کلاینت SSH فقط با `--with-ssh`)؛
 5. xray-core را برای CPU همین روتر دانلود می‌کند (از GitHub، یا اگر GitHub بسته است از مخزن بسته‌های روتر)؛
 6. آدرس صفحهٔ وب را نشان می‌دهد.
 
@@ -54,7 +54,8 @@ ssh root@<router> 'cd /tmp && tar xzf xguard-<tag>-<arch>.tar.gz && cd xguard-<t
 |---|---|
 | `--storage ram\|flash\|system` | محل نگهداری xray (بخش ۴)؛ پیش‌فرض `ram` |
 | `--no-xray` | xray الان دانلود نشود (وقتی xguard را روشن کنید دانلود می‌شود) |
-| `--keep-dnsmasq` | همان `dnsmasq` ساده بماند (پایین را ببینید) |
+| `--keep-dnsmasq` | همان `dnsmasq` ساده بماند (پایین را ببینید)؛ حدود ۱٫۴ مگابایت فلش صرفه‌جویی می‌شود |
+| `--with-ssh` | `openssh-client`، `openssh-keygen`، `sshpass` هم نصب شود (حدود ۵ مگابایت): فقط برای نودهای SSH و منابع `ssh://` |
 
 با `wget … | sh -s -- --storage flash` هم می‌شود گزینه داد.
 

@@ -35,6 +35,7 @@ enable|disable)
 	;;
 genkey)
 	# SSH key used by ssh:// xray sources (mirror) - prints the public key
+	command -v ssh-keygen >/dev/null 2>&1 || { echo "ssh-keygen is not installed (opkg install openssh-keygen / apk add openssh-keygen)" >&2; exit 1; }
 	mkdir -p /etc/xguard
 	[ -f /etc/xguard/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C xguard-router -f /etc/xguard/id_ed25519
 	cat /etc/xguard/id_ed25519.pub

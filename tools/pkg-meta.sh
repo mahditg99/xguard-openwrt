@@ -5,7 +5,9 @@
 #   dnsmasq-full  conflicts with the preinstalled dnsmasq, so a plain dependency would make the install fail;
 #                 install.sh swaps it (xguard also works with plain dnsmasq, see docs/INSTALL.md)
 #   xray-core     the feed versions are old; xguard downloads the official build for the router's CPU itself
+#   openssh-client, openssh-keygen, sshpass   only for SSH-tunnel nodes and ssh:// xray sources: about 2 MB packed /
+#                 5 MB installed (OpenSSL), too much for a router with a 16 MB flash. install.sh --with-ssh adds them.
 
-XG_DEPENDS="libc ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus rpcd rpcd-mod-ucode uhttpd uhttpd-mod-ubus ip-full firewall4 kmod-nft-tproxy uclient-fetch ca-bundle kmod-zram zram-swap openssh-client openssh-keygen sshpass unzip"
+XG_DEPENDS="libc ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus rpcd rpcd-mod-ucode uhttpd uhttpd-mod-ubus ip-full firewall4 kmod-nft-tproxy uclient-fetch ca-bundle kmod-zram zram-swap unzip"
 XG_SUMMARY="Whole-router VPN with a fail-closed kill-switch (xray-core)"
 XG_DESCRIPTION="Web UI at /xguard/, CLI xguardctl. Per-interface/per-device VPN, kill-switch, per-user site blocking, speed limits, daily quotas, usage report. xray-core is downloaded for the router's CPU (RAM, flash or an existing binary)."

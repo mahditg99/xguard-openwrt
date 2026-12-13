@@ -21,8 +21,8 @@ xguard فقط shell + ucode + HTML است، پس **یک** بسته برای هم
    `git update-index --chmod=+x tools/*.sh tools/mirror/*.sh tests/*.sh files/usr/sbin/* files/usr/libexec/xguard/fetch files/etc/init.d/xguard files/etc/uci-defaults/90-xguard`
 2. تگ بزنید و push کنید:
    ```sh
-   git tag v2.0.0
-   git push origin v2.0.0
+   git tag v2.0.1
+   git push origin v2.0.1
    ```
 3. workflow به نام **release** این‌ها را می‌سازد و منتشر می‌کند:
    | فایل | |
@@ -30,8 +30,7 @@ xguard فقط shell + ucode + HTML است، پس **یک** بسته برای هم
    | `xguard_<ver>-1_all.ipk` | OpenWrt 22.03 / 23.05 / 24.10 (opkg) |
    | `xguard-<ver>-r1.apk` | OpenWrt 25.12 به بعد (apk؛ بدون امضا ← `apk add --allow-untrusted`) |
    | `install.sh` | نصب‌کننده، با نام همین مخزن و تگ |
-   | `xguard-<tag>-<arch>.tar.gz` | یک بسته برای هر CPU (۱۲ تا): هر دو بستهٔ نصبی + `install.sh` + xray همان CPU — نصب آفلاین روی روتری که به GitHub دسترسی ندارد |
-   | `xray-<arch>.gz`، `.sha256`، `xray.version` | Xray-core رسمی برای همهٔ CPUها (mips32le، mips32، mips64(le)، arm64-v8a، arm32-v7a/v6/v5، 64، 32، riscv64، loong64) — برای mirror و `push-xray` |
+   | `xray-<arch>.gz`، `.sha256`، `xray.version` | Xray-core رسمی برای همهٔ CPUها، جدا از بستهٔ ۸۰ کیلوبایتی (mips32le، mips32، mips64(le)، arm64-v8a، arm32-v7a/v6/v5، 64، 32، riscv64، loong64) — برای mirror و `push-xray` |
    | `SHA256SUMS` | |
 
    تگ‌هایی که با `v0.` شروع می‌شوند یا `-rc` دارند *pre-release* علامت می‌خورند. *Actions → release → Run workflow* بدون تگ دوباره می‌سازد (ورودی‌های `tag` و `xray`).
@@ -39,9 +38,9 @@ xguard فقط shell + ucode + HTML است، پس **یک** بسته برای هم
 ## ساخت روی سیستم خودتان
 
 ```sh
-tools/build-ipk.sh v2.0.0 release        # bash، GNU tar، gzip
-tools/build-apk.sh v2.0.0 release        # apk-tools 3 ("apk mkpkg") لازم دارد، وگرنه در کانتینر alpine:3.23 اجرا می‌شود (docker)
-tools/build-release.sh v2.0.0 owner/repo # همهٔ این‌ها + install.sh + فایل‌های xray (با XRAY=0 فایل‌های xray ساخته نمی‌شوند)
+tools/build-ipk.sh v2.0.1 release        # bash، GNU tar، gzip
+tools/build-apk.sh v2.0.1 release        # apk-tools 3 ("apk mkpkg") لازم دارد، وگرنه در کانتینر alpine:3.23 اجرا می‌شود (docker)
+tools/build-release.sh v2.0.1 owner/repo # همهٔ این‌ها + install.sh + فایل‌های xray (با XRAY=0 فایل‌های xray ساخته نمی‌شوند)
 ```
 روی لینوکس و در Git Bash ویندوز (با Docker Desktop برای apk) کار می‌کند. باینری `apk` خود OpenWrt بدون `mkpkg` ساخته شده؛ apk-tools 3 در Alpine آن را دارد.
 

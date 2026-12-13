@@ -1,6 +1,6 @@
 name: release
 
-# Push a tag like v2.0.0 -> builds the packages (ipk + apk), install.sh and per-CPU xray files, publishes a GitHub Release.
+# Push a tag like v2.0.1 -> builds the packages (ipk + apk), install.sh and the xray-<arch>.gz files, publishes a GitHub Release.
 on:
   push:
     tags: [ 'v*' ]

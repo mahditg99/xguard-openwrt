@@ -1,5 +1,19 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 2.0.1 — light install: small package, xray as a separate download / نصب کم‌حجم: بستهٔ کوچک، xray دانلود جدا
+
+**EN**
+- The package is ~80 KB and identical for every CPU. xray (10-13 MB) is a separate download per CPU (`xray-<arch>.gz`) and, by default, lives in RAM, never on flash. The release no longer contains per-CPU bundles (they were 10-13 MB each; 2.0.0 shipped them).
+- The SSH client (OpenSSH + OpenSSL, ~5 MB installed, only needed by SSH-tunnel nodes) is no longer a dependency: `install.sh --with-ssh`. A SSH node without real OpenSSH (OpenWrt's own `ssh` is dropbear, which has no `-D`) now logs a clear message instead of reconnecting forever.
+- About 1.6 MB of flash for xguard and its dependencies, +1.4 MB for `dnsmasq-full` (skippable with `install.sh --keep-dnsmasq`).
+- `install.sh` re-run with the same version installs only the dependencies that are missing (installing already-installed ones upgraded `ucode` without its library and broke LuCI).
+
+**FA**
+- بسته حدود ۸۰ کیلوبایت و برای همهٔ CPUها یکی است. xray (۱۰ تا ۱۳ مگابایت) برای هر CPU دانلود جداست (`xray-<arch>.gz`) و به‌طور پیش‌فرض در RAM است، نه روی فلش. Release دیگر بستهٔ هر CPU را ندارد (هرکدام ۱۰ تا ۱۳ مگابایت بود؛ نسخهٔ 2.0.0 آن‌ها را داشت).
+- کلاینت SSH (OpenSSH + OpenSSL، حدود ۵ مگابایت، فقط برای نودهای SSH) دیگر وابستگی نیست: `install.sh --with-ssh`. نود SSH بدون OpenSSH واقعی (دستور `ssh` خود OpenWrt همان dropbear است و `-D` ندارد) حالا پیام روشن در لاگ می‌دهد، نه اتصال مجدد بی‌پایان.
+- حدود ۱٫۶ مگابایت فلش برای xguard و وابستگی‌هایش، و ۱٫۴ مگابایت بیشتر برای `dnsmasq-full` (با `install.sh --keep-dnsmasq` رد می‌شود).
+- اجرای دوبارهٔ `install.sh` با همان نسخه فقط وابستگی‌های نصب‌نشده را نصب می‌کند (نصب مجدد وابستگی‌های موجود `ucode` را بدون کتابخانه‌اش به‌روز می‌کرد و LuCI را خراب می‌کرد).
+
 ## 2.0.0 — any router, OpenWrt 22.03+, xray on RAM or flash, per-user blocking / هر روتر، OpenWrt 22.03 به بعد، xray در RAM یا فلش، مسدودسازی هر کاربر
 
 **EN**

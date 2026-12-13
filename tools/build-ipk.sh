@@ -4,7 +4,7 @@
 # opkg installs every dependency from the router's package feeds (run `opkg update` first, or use install.sh,
 # which also swaps dnsmasq for dnsmasq-full).
 #
-#   tools/build-ipk.sh <tag> [outdir]        e.g.  tools/build-ipk.sh v2.0.0 release
+#   tools/build-ipk.sh <tag> [outdir]        e.g.  tools/build-ipk.sh v2.0.1 release
 #
 # Needs: bash, GNU tar, gzip, find, du.
 set -eu
@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 . "$HERE/pkg-meta.sh"
 
-# v2.0.0 -> 2.0.0 ; v2.0.0-rc1 -> 2.0.0~rc1 (opkg sorts '~' before the final release)
+# v2.0.1 -> 2.0.1 ; v2.0.1-rc1 -> 2.0.1~rc1 (opkg sorts '~' before the final release)
 VER="${TAG#v}"
 VER="${VER/-rc/~rc}"
 REL=1

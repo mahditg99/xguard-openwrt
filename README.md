@@ -34,7 +34,7 @@ On the router (OpenWrt 22.03+, online), as root:
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh                    # options: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
-If GitHub is blocked on your router's network, download the bundle for your router's CPU (`xguard-<tag>-<arch>.tar.gz`, e.g. `arm64-v8a` for the AX3000T, `mips32le` for MT7621 routers) from the [latest release](../../releases/latest) on a PC, copy it to the router, unpack it and run `sh install.sh` inside — it contains the packages and xray, so the router only needs its OpenWrt feeds.
+If GitHub is blocked on your router's network, download `install.sh`, the package for your OpenWrt (~80 KB, the same for every CPU) and `xray-<arch>.gz` + `.sha256` for your CPU (`xray-arm64-v8a` for the AX3000T, `xray-mips32le` for MT7621 routers like the 4A Gigabit; 10–13 MB) from the [latest release](../../releases/latest) on a PC, copy them into one directory on the router (`scp -O`) and run `sh install.sh` there. On a small-flash router add `--keep-dnsmasq`; the SSH client (5 MB) is only installed with `--with-ssh`.
 
 Then open `http://<router>/xguard/` → **Nodes**: paste a link → **Network**: choose what uses the VPN → switch **Enabled** on.
 
@@ -53,7 +53,7 @@ Details: **[docs/INSTALL.md](docs/INSTALL.md)** · [Configuration](docs/CONFIGUR
 ```
 
 - `files/` is the package payload (init script, supervisor, ucode generators, rpcd API, web UI). It is architecture independent; only xray-core is per CPU.
-- Dependencies (installed by opkg/apk): `ucode` + modules, `rpcd-mod-ucode`, `uhttpd-mod-ubus`, `firewall4`, `kmod-nft-tproxy`, `ip-full`, `zram-swap`, `openssh-client`, `sshpass`, `unzip`, … and (via the installer) `dnsmasq-full`.
+- Dependencies (installed by opkg/apk, about 1.6 MB installed): `ucode` + modules, `rpcd-mod-ucode`, `uhttpd-mod-ubus`, `firewall4`, `kmod-nft-tproxy`, `ip-full`, `zram-swap`, `unzip` and — via the installer, optional — `dnsmasq-full` (+1.4 MB). The SSH client (5 MB, for SSH-tunnel nodes only) is installed only with `--with-ssh`.
 - xray-core is the unmodified official binary (or the one from your package feed), verified by SHA-256 / the feed signature.
 
 ## Limits you should know
