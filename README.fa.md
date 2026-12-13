@@ -34,7 +34,7 @@ xguard یک **بسته** برای OpenWrt نصب‌شده است (۲۲.۰۳ به
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh                    # گزینه‌ها: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
-اگر GitHub روی شبکهٔ شما بسته است، `install.sh` و بسته را روی PC از [آخرین Release](../../releases/latest) بگیرید، هر دو را در یک پوشه روی روتر کپی کنید (`scp -O`) و همان‌جا `sh install.sh` را اجرا کنید.
+اگر GitHub روی شبکهٔ روتر بسته است، بستهٔ مخصوص CPU روترتان (`xguard-<tag>-<arch>.tar.gz`، مثلاً `arm64-v8a` برای AX3000T و `mips32le` برای روترهای MT7621) را روی PC از [آخرین Release](../../releases/latest) بگیرید، به روتر کپی کنید، باز کنید و داخل آن `sh install.sh` را اجرا کنید — بسته‌ها و xray در آن هست و روتر فقط به مخزن OpenWrt نیاز دارد.
 
 بعد `http://<router>/xguard/` را باز کنید ← **نودها**: لینک را بچسبانید ← **شبکه**: مشخص کنید چه چیزی از VPN رد شود ← **فعال** را روشن کنید.
 

@@ -16,6 +16,9 @@
 #                                direct path a few seconds late; see docs)
 #   --url <base>                 where to download the package from (default: this release on GitHub)
 #   package-file                 a local xguard_*.ipk / xguard-*.apk (default: next to this script, else download)
+#
+# A per-CPU release bundle (xguard-<tag>-<arch>.tar.gz) also holds xray-<arch>.gz: when it sits next to this script
+# and matches the router's CPU, that xray is installed instead of downloading one.
 
 REPO='@REPO@'
 TAG='@TAG@'
@@ -141,7 +144,13 @@ else
 		# the same version again: opkg would skip its files, and a forced reinstall runs the removal scripts (drops the
 		# kill-switch, deletes the downloaded xray). Refresh the files in place instead; the configuration stays.
 		say "xguard $NEWV is already installed: refreshing its files"
-		opkg install $(tar -xzOf "$PKGFILE" ./control.tar.gz | tar -xzOf - ./control | sed -n 's/^Depends: //p' | tr -d ',') >/dev/null 2>&1
+		# only the dependencies that are missing: "opkg install" of an installed package upgrades it when the feed
+		# has a newer one, and upgrading ucode/rpcd/uhttpd without their libraries (libucode...) breaks LuCI
+		MISSING=
+		for p in $(tar -xzOf "$PKGFILE" ./control.tar.gz | tar -xzOf - ./control | sed -n 's/^Depends: //p' | tr -d ','); do
+			[ -n "$(opkg list-installed "$p" 2>/dev/null)" ] || MISSING="$MISSING $p"
+		done
+		[ -z "$MISSING" ] || opkg install $MISSING >/dev/null 2>&1
 		X=/tmp/xguard-pkg; rm -rf $X; mkdir -p $X
 		tar -xzOf "$PKGFILE" ./data.tar.gz | tar -xzf - -C $X || die "cannot unpack $PKGFILE"
 		rm -f $X/etc/config/xguard
@@ -169,7 +178,26 @@ if [ $XRAY = 1 ]; then
 			|| say "WARNING: xray_storage is system but $B does not exist (install xray-core or choose ram/flash)"
 	else
 		B=$(ucode /usr/lib/xguard/gen.uc xraybin)
-		if [ -x "$B" ] && "$B" version >/dev/null 2>&1; then
+		A=$(xguardctl arch)
+		LX="$HERE/xray-$A.gz"
+		if [ -n "$HERE" ] && [ -n "$A" ] && [ -s "$LX" ] && [ -s "$LX.sha256" ]; then
+			say "installing xray-$A.gz from this directory into $S"
+			W=$(cut -d' ' -f1 "$LX.sha256")
+			if [ "$(ucode /usr/lib/xguard/gen.uc get enabled 0)" = 1 ]; then
+				xguardctl push-xray "$W" < "$LX" || say "WARNING: could not install $LX"
+			else
+				mkdir -p "$(dirname "$B")"
+				rm -f "$B" "$B.new"
+				if gunzip -c "$LX" > "$B.new" && [ "$(sha256sum "$B.new" | cut -d' ' -f1)" = "$W" ] && chmod 755 "$B.new" && "$B.new" version >/dev/null 2>&1; then
+					mv "$B.new" "$B"
+					say "xray installed: $("$B" version 2>/dev/null | head -n1)"
+				else
+					rm -f "$B.new"
+					say "WARNING: $LX could not be installed (space, checksum or wrong CPU); trying the download sources"
+					xguardctl fetch-xray || true
+				fi
+			fi
+		elif [ -x "$B" ] && "$B" version >/dev/null 2>&1; then
 			say "xray already present in $S: $("$B" version 2>/dev/null | head -n1)  (xguardctl update-xray replaces it)"
 		else
 			say "downloading xray-core for $(xguardctl arch) into $S (about 10-15 MB)"

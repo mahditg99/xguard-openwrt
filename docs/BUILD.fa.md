@@ -30,7 +30,8 @@ xguard فقط shell + ucode + HTML است، پس **یک** بسته برای هم
    | `xguard_<ver>-1_all.ipk` | OpenWrt 22.03 / 23.05 / 24.10 (opkg) |
    | `xguard-<ver>-r1.apk` | OpenWrt 25.12 به بعد (apk؛ بدون امضا ← `apk add --allow-untrusted`) |
    | `install.sh` | نصب‌کننده، با نام همین مخزن و تگ |
-   | `xray-<arch>.gz`، `.sha256`، `xray.version` | Xray-core رسمی برای mips32le، mips32، arm64-v8a، arm32-v7a، 64 — برای mirror و `push-xray` |
+   | `xguard-<tag>-<arch>.tar.gz` | یک بسته برای هر CPU (۱۲ تا): هر دو بستهٔ نصبی + `install.sh` + xray همان CPU — نصب آفلاین روی روتری که به GitHub دسترسی ندارد |
+   | `xray-<arch>.gz`، `.sha256`، `xray.version` | Xray-core رسمی برای همهٔ CPUها (mips32le، mips32، mips64(le)، arm64-v8a، arm32-v7a/v6/v5، 64، 32، riscv64، loong64) — برای mirror و `push-xray` |
    | `SHA256SUMS` | |
 
    تگ‌هایی که با `v0.` شروع می‌شوند یا `-rc` دارند *pre-release* علامت می‌خورند. *Actions → release → Run workflow* بدون تگ دوباره می‌سازد (ورودی‌های `tag` و `xray`).

@@ -31,7 +31,12 @@ ssh root@<router> 'sysupgrade -b /tmp/backup.tar.gz && cat /tmp/backup.tar.gz' >
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh
 ```
-یا `install.sh` و بستهٔ مناسب روترتان (`xguard_*.ipk` یا `xguard-*.apk`) را از [آخرین Release](../../../releases/latest) بگیرید، **در یک پوشه** روی روتر کپی کنید و همان‌جا `sh install.sh` را اجرا کنید — در این حالت به‌جای دانلود از بستهٔ محلی استفاده می‌کند. (اگر GitHub روی شبکه‌تان بسته است همین راه را بروید.)
+**اگر GitHub روی روتر بسته است** (در ایران رایج است): روی PC بستهٔ مخصوص CPU روترتان را از [آخرین Release](../../../releases/latest) بگیرید — `xguard-<tag>-<arch>.tar.gz`؛ دستور `grep DISTRIB_ARCH /etc/openwrt_release` روی روتر می‌گوید کدام (جدول در یادداشت Release: `aarch64_…` ← `arm64-v8a`، `mipsel_…` ← `mips32le`، `mips_…` ← `mips32`، `arm_cortex-a…` ← `arm32-v7a`، `x86_64` ← `64`). هر دو بستهٔ نصبی، `install.sh` و xray-core مخصوص همان CPU در آن است:
+```sh
+scp -O xguard-<tag>-<arch>.tar.gz root@<router>:/tmp/
+ssh root@<router> 'cd /tmp && tar xzf xguard-<tag>-<arch>.tar.gz && cd xguard-<tag>-<arch> && sh install.sh'
+```
+در این حالت نصب‌کننده از بسته و xray محلی استفاده می‌کند؛ روتر فقط برای وابستگی‌ها به مخزن بسته‌های OpenWrt نیاز دارد.
 
 نصب‌کننده:
 1. نسخهٔ OpenWrt را بررسی می‌کند و `opkg` یا `apk` را انتخاب می‌کند؛

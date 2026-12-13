@@ -31,7 +31,12 @@ On the router (SSH in as root), with internet access:
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh
 ```
-Or download `install.sh` and the package for your router (`xguard_*.ipk` or `xguard-*.apk`) from the [latest release](../../../releases/latest), copy them **into the same directory** on the router and run `sh install.sh` there — it then uses the local package instead of downloading.
+**GitHub blocked on the router** (common in Iran): on a PC download the bundle for your router's CPU from the [latest release](../../../releases/latest) — `xguard-<tag>-<arch>.tar.gz`; `grep DISTRIB_ARCH /etc/openwrt_release` on the router tells which one (table in the release notes: `aarch64_…` → `arm64-v8a`, `mipsel_…` → `mips32le`, `mips_…` → `mips32`, `arm_cortex-a…` → `arm32-v7a`, `x86_64` → `64`). It contains both packages, `install.sh` and the xray-core build for that CPU:
+```sh
+scp -O xguard-<tag>-<arch>.tar.gz root@<router>:/tmp/
+ssh root@<router> 'cd /tmp && tar xzf xguard-<tag>-<arch>.tar.gz && cd xguard-<tag>-<arch> && sh install.sh'
+```
+The installer then uses the local package and the local xray; the router only needs its OpenWrt package feeds for the dependencies.
 
 The installer:
 1. checks the OpenWrt version and picks `opkg` or `apk`;

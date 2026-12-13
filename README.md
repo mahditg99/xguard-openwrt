@@ -34,7 +34,7 @@ On the router (OpenWrt 22.03+, online), as root:
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh                    # options: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
-If GitHub is blocked on your network, download `install.sh` and the package from the [latest release](../../releases/latest) on a PC, copy both into one directory on the router (`scp -O`) and run `sh install.sh` there.
+If GitHub is blocked on your router's network, download the bundle for your router's CPU (`xguard-<tag>-<arch>.tar.gz`, e.g. `arm64-v8a` for the AX3000T, `mips32le` for MT7621 routers) from the [latest release](../../releases/latest) on a PC, copy it to the router, unpack it and run `sh install.sh` inside — it contains the packages and xray, so the router only needs its OpenWrt feeds.
 
 Then open `http://<router>/xguard/` → **Nodes**: paste a link → **Network**: choose what uses the VPN → switch **Enabled** on.
 

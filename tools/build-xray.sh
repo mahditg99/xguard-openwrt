@@ -15,7 +15,7 @@ set -eu
 VERSION="${1:-latest}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${2:-$HERE/../dist}"
-ARCHES="${ARCHES:-mips32le mips32 arm64-v8a arm32-v7a arm32-v6 arm32-v5 64 32 riscv64}"
+ARCHES="${ARCHES:-mips32le mips32 mips64 mips64le arm64-v8a arm32-v7a arm32-v6 arm32-v5 64 32 riscv64 loong64}"
 mkdir -p "$OUT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

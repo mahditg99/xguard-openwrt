@@ -30,7 +30,8 @@ xguard is shell + ucode + HTML only, so **one** package serves every router and 
    | `xguard_<ver>-1_all.ipk` | OpenWrt 22.03 / 23.05 / 24.10 (opkg) |
    | `xguard-<ver>-r1.apk` | OpenWrt 25.12+ (apk; unsigned → `apk add --allow-untrusted`) |
    | `install.sh` | the installer, with this repository and tag filled in |
-   | `xray-<arch>.gz`, `.sha256`, `xray.version` | official Xray-core for mips32le, mips32, arm64-v8a, arm32-v7a, 64 — for mirrors and `push-xray` |
+   | `xguard-<tag>-<arch>.tar.gz` | one bundle per CPU (12): both packages + `install.sh` + that CPU's xray — offline install on routers without GitHub access |
+   | `xray-<arch>.gz`, `.sha256`, `xray.version` | official Xray-core for every CPU (mips32le, mips32, mips64(le), arm64-v8a, arm32-v7a/v6/v5, 64, 32, riscv64, loong64) — for mirrors and `push-xray` |
    | `SHA256SUMS` | |
 
    Tags starting with `v0.` or containing `-rc` are marked *pre-release*. *Actions → release → Run workflow* rebuilds without a tag (inputs `tag`, `xray`).
