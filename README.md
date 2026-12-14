@@ -60,7 +60,7 @@ Details: **[docs/INSTALL.md](docs/INSTALL.md)** · [Configuration](docs/CONFIGUR
 
 - **OpenWrt 22.03 or newer.** 21.02 and older lack `ucode` and `firewall4`.
 - **IPv4 only.** IPv6 from VPN/blocked clients is dropped by the kill-switch, not tunnelled.
-- The router's **own** traffic (opkg, NTP, …) is not proxied.
+- The router's **own** traffic (opkg, NTP, …) is not proxied unless you set `router_mode 'vpn'` (Network tab).
 - DNS for **all** clients (even `direct` ones) goes through the tunnel; if xray is down, DNS is down (on purpose, to avoid leaks).
 - Domain blocks/exemptions rely on the router's DNS; a client using its own DNS (DoH) can bypass them on the direct path.
 - Speed limits are **policing** (excess packets are dropped), not smooth shaping.

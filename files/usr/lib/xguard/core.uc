@@ -565,6 +565,10 @@ function gen_xray(cfg, node) {
 
 	for (let o in chain)
 		compat_outbound(o);
+	// Every socket xray itself opens carries SO_MARK 0xff, so that the rules for the router's own traffic
+	// (main.router_mode vpn, see gen_nft) never send xray's connections back into xray.
+	for (let o in chain)
+		ensure(ensure(o, 'streamSettings'), 'sockopt').mark = 255;
 
 	let conf = {
 		log: { loglevel: mget(m, 'log_level', 'warning'), access: 'none', error: RUN + '/xray.log' },
@@ -603,7 +607,7 @@ function gen_xray(cfg, node) {
 		],
 		outbounds: [
 			...chain,
-			{ tag: 'direct', protocol: 'freedom' },
+			{ tag: 'direct', protocol: 'freedom', streamSettings: { sockopt: { mark: 255 } } },
 			{ tag: 'block', protocol: 'blackhole' },
 			{ tag: 'dns-out', protocol: 'dns' }
 		],
@@ -956,8 +960,38 @@ function gen_nft(cfg, seeds) {
 		o += sprintf('\t\t%s meta l4proto tcp meta mark set %s%s redirect to :%d\n', v, MARK, ctm, rp);
 	o += '\t}\n';
 
+	// The router's own traffic (main.router_mode vpn): handled like a client of the default VPN policy.
+	//   TCP: nat output redirect to xray's redirect inbound.
+	//   UDP: a route-type output chain marks it, the policy route (table 100) sends it to lo, and tproxy_udp below
+	//        picks it up in prerouting on lo (the same way a LAN client's UDP is picked up).
+	// Skipped: xray's own sockets (SO_MARK 0xff), loopback/local destinations, and the bypass lists. The SSH helper
+	// of an SSH node is not marked, so the nodes' addresses are skipped by IP (give SSH nodes an IP, not a name).
+	let router_vpn = (mget(m, 'router_mode', 'direct') == 'vpn');
+	let rskip = '';
+	if (router_vpn) {
+		let ssh_ips = [];
+		for (let nd in cfg.nodes) {
+			if (mget(nd, 'type', 'link') != 'ssh')
+				continue;
+			if (match(nd.host || '', RE_IP))
+				push(ssh_ips, nd.host);
+			else
+				warn(sprintf('xguard: router_mode vpn: ssh node "%s" has a host name; the SSH connection itself would go through xray. Use its IP address.\n', nd.host || '?'));
+		}
+		rskip = '\t\tmeta mark & 0x000000ff == 0x000000ff return\n\t\toifname "lo" return\n\t\tfib daddr type local return\n'
+			+ '\t\tip daddr @bypass4 return\n\t\tip daddr @bypass_dyn return\n'
+			+ (length(ssh_ips) ? '\t\tip daddr { ' + join(', ', ssh_ips) + ' } return\n' : '');
+		o += '\tchain router_tcp {\n\t\ttype nat hook output priority -100; policy accept;\n' + rskip
+			+ sprintf('\t\tmeta l4proto tcp redirect to :%d\n\t}\n', rp);
+		o += '\tchain router_udp {\n\t\ttype route hook output priority -150; policy accept;\n' + rskip
+			+ sprintf('\t\tmeta nfproto ipv4 meta l4proto udp meta mark set %s\n\t}\n', MARK);
+	}
+
 	// UDP -> xray (tproxy)
-	o += '\tchain tproxy_udp {\n\t\ttype filter hook prerouting priority -150; policy accept;\n' + skip;
+	o += '\tchain tproxy_udp {\n\t\ttype filter hook prerouting priority -150; policy accept;\n';
+	if (router_vpn)
+		o += sprintf('\t\tiifname "lo" meta mark & 0xff000000 == %s meta nfproto ipv4 meta l4proto udp tproxy ip to :%d accept\n', MARK, tp);
+	o += skip;
 	o += noproxy + '\t\tfib daddr type local return\n\t\tip daddr @bypass4 return\n\t\tip daddr @bypass_dyn return\n';
 	for (let v in vpn_match)
 		o += sprintf('\t\t%s meta nfproto ipv4 meta l4proto udp meta mark set %s%s tproxy ip to :%d accept\n', v, MARK, ctm, tp);

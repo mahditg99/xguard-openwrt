@@ -647,6 +647,15 @@ function vNet(m) {
         'Every device or interface not listed (new devices too) goes through the VPN and has no internet while the VPN is down. To make an exception, set it to Direct in the list below or under Interfaces. Blocked stays without internet. The router itself (web page, SSH, DNS) stays reachable in every mode.')
       : L('هر دستگاه یا اینترفیسی که تعریف نشده باشد مستقیم به اینترنت می‌رود. برای اینکه از VPN بگذرد، آن را در لیست پایین یا اینترفیس‌ها روی «VPN» بگذارید. دسترسی به خود روتر در همهٔ حالت‌ها باز است.',
         'Every device or interface not listed goes straight to the internet. To send one through the VPN, set it to VPN in the list below or under Interfaces. The router itself stays reachable in every mode.'))));
+  m.append(h('div', { class: 'card' },
+    h('h2', { class: 'ct' }, L('ترافیک خود روتر', 'Router\'s own traffic')),
+    h('div', { class: 'row', style: 'margin:.6rem 0' },
+      h('select', { onchange: e => { cfg.main.router_mode = e.target.value; render(); } }, [
+        ['direct', L('مستقیم (opkg، NTP، wget روی روتر)', 'Direct (opkg, NTP, wget on the router)')],
+        ['vpn', L('از VPN بگذرد — مثل یک دستگاه', 'Through the VPN — like a device')]
+      ].map(([v, t]) => h('option', { value: v, selected: v === (cfg.main.router_mode === 'vpn' ? 'vpn' : 'direct') }, t)))),
+    h('p', { class: 'hint', style: 'margin-bottom:0' }, L('در حالت VPN، اگر xray خاموش باشد روتر هم به اینترنت دسترسی ندارد (مثلاً opkg update). دسترسی به صفحهٔ وب و SSH روتر از LAN بسته نمی‌شود. برای نود SSH از آدرس IP استفاده کنید.',
+      'In VPN mode the router has no internet while xray is down (opkg update included). Access to the router from the LAN is not affected. Use an IP address for SSH nodes.'))));
   const modeSel = (cur, onch) => h('select', { onchange: onch }, [['', L('طبق سیاست پیش‌فرض', 'Default policy')], ['vpn', 'VPN'], ['direct', L('مستقیم', 'Direct')], ['block', L('مسدود', 'Blocked')]].map(([v, t]) => h('option', { value: v, selected: v === cur }, t)));
   const t = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, L('اینترفیس', 'Interface')), h('th', {}, L('حالت', 'Mode')))));
   const tb = h('tbody'); t.append(tb);

@@ -30,6 +30,7 @@ The supervisor (`xguardd`) watches the file (and `/tmp/dhcp.leases`) and re-appl
 | `rss_kill` | *(by RAM)* | If xray's RSS exceeds this (MiB) it is restarted; the kill-switch stays active meanwhile. Not set = 46 / 110 / 200 / 400. |
 | `log_level` | `warning` | xray log level (`debug`, `info`, `warning`, `error`, `none`); the log is a tiny rotating file in RAM. |
 | `sniffing` | `0` | xray sniffing. Switched on **automatically** while your `bypass` list contains a domain; set `1` to force it on. Costs a little CPU/RAM. |
+| `router_mode` | `direct` | `vpn` sends the router's **own** traffic (opkg, NTP, wget, …) through xray like a VPN device; it fails closed while xray is down (run `opkg update` / install packages first, or switch back to `direct`). Not proxied: loopback/LAN destinations, the `bypass` list, xray's own connections (socket mark `0xff`). SSH nodes must use an IP address as `host`. |
 | `block_quic` | `1` | Drop UDP/443 so browsers fall back to TCP (always on for SSH nodes). |
 | `time_hosts` | `1.1.1.1 neverssl.com` | Hosts queried over plain HTTP (port 80) for the `Date:` header, used to fix the router clock (no RTC; NTP may be blocked). |
 | `redir_port`, `tproxy_port`, `dns_port`, `socks_port`, `ssh_socks_port`, `metrics_port` | `12345`, `12346`, `15353`, `10808`, `10809`, `11111` | Local ports of xray's inbounds / the SSH SOCKS helper / the metrics endpoint. Change only on conflicts. |

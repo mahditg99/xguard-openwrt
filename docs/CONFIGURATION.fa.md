@@ -30,6 +30,7 @@ uci set xguard.main.enabled=1 ; uci commit xguard      # ناظر تا حدود 
 | `rss_kill` | *(بر اساس RAM)* | اگر RSS پروسهٔ xray از این مقدار (MiB) بیشتر شود ری‌استارت می‌شود؛ kill-switch در این مدت فعال می‌ماند. اگر تنظیم نشود = ۴۶ / ۱۱۰ / ۲۰۰ / ۴۰۰. |
 | `log_level` | `warning` | سطح لاگ xray (`debug`، `info`، `warning`، `error`، `none`)؛ لاگ یک فایل چرخشی کوچک در RAM است. |
 | `sniffing` | `0` | sniffing در xray. وقتی لیست `bypass` دامنه دارد **خودکار** روشن می‌شود؛ با `1` اجباری روشن می‌ماند. کمی CPU/RAM بیشتر. |
+| `router_mode` | `direct` | `vpn` ترافیک **خود** روتر (opkg، NTP، wget، …) را مثل یک دستگاه VPN از xray می‌گذراند؛ تا وقتی xray خاموش است بسته می‌ماند (قبلش بسته‌ها را نصب کنید یا به `direct` برگردید). هدایت نمی‌شوند: مقصد loopback/LAN، لیست `bypass`، اتصال‌های خود xray (علامت `0xff`). `host` نود SSH باید IP باشد. |
 | `block_quic` | `1` | UDP/443 را دور می‌ریزد تا مرورگر به TCP برگردد (برای نود SSH همیشه فعال). |
 | `time_hosts` | `1.1.1.1 neverssl.com` | میزبان‌هایی که با HTTP ساده (پورت ۸۰) هدر `Date:` از آن‌ها خوانده می‌شود تا ساعت روتر درست شود (RTC ندارد؛ NTP ممکن است بسته باشد). |
 | `redir_port`، `tproxy_port`، `dns_port`، `socks_port`، `ssh_socks_port`، `metrics_port` | `12345`، `12346`، `15353`، `10808`، `10809`، `11111` | پورت‌های محلی inboundهای xray / SOCKS کمکی SSH / endpoint متریک. فقط هنگام تداخل تغییر دهید. |
