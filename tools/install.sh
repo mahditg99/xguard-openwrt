@@ -14,8 +14,8 @@
 #   --no-xray                    do not download xray now (xguard downloads it when you enable it)
 #   --keep-dnsmasq               do not replace dnsmasq by dnsmasq-full (exempted domains then switch to the
 #                                direct path a few seconds late; see docs)
-#   --with-ssh                   also install the SSH client (openssh-client, openssh-keygen, sshpass; ~2 MB of flash):
-#                                only needed for SSH-tunnel nodes and ssh:// xray sources
+#   --with-ssh                   accepted and ignored: the SSH client (openssh-client, openssh-keygen, sshpass) is
+#                                now a dependency of the package and always installed
 #   --url <base>                 where to download the package from (default: this release on GitHub)
 #   package-file                 a local xguard_*.ipk / xguard-*.apk (default: next to this script, else download)
 #
@@ -28,7 +28,6 @@ TAG='@TAG@'
 STORAGE=
 XRAY=1
 SWAP=1
-SSH=0
 BASE=
 PKGFILE=
 
@@ -41,7 +40,7 @@ while [ $# -gt 0 ]; do
 	--storage=*) STORAGE="${1#*=}"; shift;;
 	--no-xray) XRAY=0; shift;;
 	--keep-dnsmasq) SWAP=0; shift;;
-	--with-ssh) SSH=1; shift;;
+	--with-ssh) shift;;
 	--url) BASE="$2"; shift 2;;
 	--url=*) BASE="${1#*=}"; shift;;
 	-h|--help) sed -n '2,20p' "$0" 2>/dev/null; exit 0;;
@@ -81,7 +80,7 @@ done
 
 free_kb() { df -k "$1" 2>/dev/null | awk 'NR > 1 { v = $(NF - 2) } END { print v + 0 }'; }
 FREE=$(free_kb /overlay); [ "$FREE" -gt 0 ] || FREE=$(free_kb /)
-[ "$FREE" -lt 4096 ] && say "WARNING: only ${FREE} kB free flash; the dependencies need about 2-4 MB."
+[ "$FREE" -lt 6144 ] && say "WARNING: only ${FREE} kB free flash; the dependencies need about 2-6 MB."
 
 # ---------------------------------------------------------------- package file
 
@@ -168,11 +167,9 @@ else
 fi
 [ -x /usr/sbin/xguardctl ] || die "xguard is not installed"
 
-if [ $SSH = 1 ]; then
-	say "installing the SSH client"
-	if [ $PM = apk ]; then apk add openssh-client openssh-keygen sshpass >/dev/null 2>&1
-	else opkg install openssh-client openssh-keygen sshpass >/dev/null 2>&1; fi || say "WARNING: could not install the SSH client packages"
-fi
+# the SSH client comes with the package (dependency); say so when it is not usable, e.g. a feed without it
+ssh -V 2>&1 | grep -q OpenSSH && command -v sshpass >/dev/null 2>&1 && command -v ssh-keygen >/dev/null 2>&1 \
+	|| say "WARNING: the OpenSSH client / sshpass is missing: SSH-tunnel nodes will not start (opkg install openssh-client openssh-keygen sshpass / apk add ...)"
 
 if [ -n "$STORAGE" ]; then
 	uci set xguard.main.xray_storage="$STORAGE"

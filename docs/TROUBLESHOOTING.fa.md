@@ -74,7 +74,7 @@ DNS کلاینت را بررسی کنید (باید خود روتر باشد)، 
 لیست استثنای دستگاه‌ها (دستگاه `direct` روی آن اینترفیس از VPN رد نمی‌شود) و لیست bypass را بررسی کنید.
 
 **نود `ssh` وصل نمی‌شود.**
-نودهای SSH کلاینت SSH لازم دارند که به‌طور پیش‌فرض نصب نمی‌شود (حدود ۵ مگابایت): `opkg install openssh-client openssh-keygen sshpass` / `apk add …` یا `install.sh --with-ssh`. `xguardctl logs` خروجی خطای `ssh` را نشان می‌دهد. با رمز، نود از `sshpass` استفاده می‌کند؛ وگرنه کلید `/etc/xguard/id_ed25519` (با `xguardctl genkey` بسازید و کلید عمومی چاپ‌شده را به `authorized_keys` سرور اضافه کنید). کلید میزبان در اولین اتصال پذیرفته و در `/etc/xguard/known_hosts` ذخیره می‌شود (اگر سرور دوباره نصب شد خطش را پاک کنید). رمزهایی که `|` دارند پشتیبانی نمی‌شوند.
+نودهای SSH کلاینت OpenSSH لازم دارند (`ssh` خود OpenWrt که dropbear است گزینهٔ `-D` ندارد). از 3.0.2 همراه xguard نصب می‌شود (قبلاً فقط با `--with-ssh`)؛ روی نصب قدیمی یا اگر حذف شده: `opkg install openssh-client openssh-keygen sshpass` / `apk add …` یا xguard را ارتقا بدهید. `xguardctl logs` خروجی خطای `ssh` را نشان می‌دهد. با رمز، نود از `sshpass` استفاده می‌کند؛ وگرنه کلید `/etc/xguard/id_ed25519` (با `xguardctl genkey` بسازید و کلید عمومی چاپ‌شده را به `authorized_keys` سرور اضافه کنید). کلید میزبان در اولین اتصال پذیرفته و در `/etc/xguard/known_hosts` ذخیره می‌شود (اگر سرور دوباره نصب شد خطش را پاک کنید). رمزهایی که `|` دارند پشتیبانی نمی‌شوند.
 
 ## خودتان kill-switch را آزمایش کنید
 

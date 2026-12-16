@@ -1,5 +1,17 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.0.2 — the SSH client is installed with xguard / کلاینت SSH همراه xguard نصب می‌شود
+
+**EN**
+- `openssh-client`, `openssh-keygen` and `sshpass` are now dependencies of the package (opkg and apk). Before, they came only with `install.sh --with-ssh`, so an SSH-tunnel node never started on a normal install: OpenWrt's own `ssh` is dropbear's `dbclient`, which has no `-D`. The log said `OpenSSH is not installed` and xguard kept failing over between nodes.
+- Upgrading from 3.0.x with `opkg install xguard_3.0.2-1_all.ipk` / `apk add` installs them. `install.sh --with-ssh` is still accepted but does nothing. Cost: about 2 MB to download, 1-5 MB installed (less when OpenSSL is already on the router).
+- `install.sh` warns at the end when the SSH client is missing; docs (INSTALL, TROUBLESHOOTING, README) updated.
+
+**FA**
+- `openssh-client`، `openssh-keygen` و `sshpass` حالا وابستگی بسته‌اند (opkg و apk). قبلاً فقط با `install.sh --with-ssh` می‌آمدند، برای همین در نصب معمولی نود تونل SSH هرگز راه نمی‌افتاد: `ssh` خود OpenWrt همان `dbclient` دراپبر است که `-D` ندارد. لاگ می‌گفت `OpenSSH is not installed` و xguard مدام بین نودها جابه‌جا می‌شد.
+- ارتقا از 3.0.x با `opkg install xguard_3.0.2-1_all.ipk` / `apk add` آن‌ها را نصب می‌کند. `install.sh --with-ssh` هنوز پذیرفته می‌شود ولی کاری نمی‌کند. هزینه: حدود ۲ مگابایت دانلود، ۱ تا ۵ مگابایت نصب‌شده (اگر OpenSSL از قبل روی روتر باشد کمتر).
+- `install.sh` در پایان اگر کلاینت SSH نباشد هشدار می‌دهد؛ مستندات (INSTALL، TROUBLESHOOTING، README) به‌روز شد.
+
 ## 3.0.1 — the router's own traffic through the VPN / ترافیک خود روتر از VPN
 
 **EN**

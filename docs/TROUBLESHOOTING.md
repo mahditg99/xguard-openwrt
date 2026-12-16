@@ -74,7 +74,7 @@ They should not: they live in their own table `inet xguard`, which fw4 does not 
 Check the device exception list (a `direct` device on that interface bypasses the VPN) and the bypass list.
 
 **`ssh` node does not connect.**
-SSH nodes need the SSH client, which is not installed by default (about 5 MB): `opkg install openssh-client openssh-keygen sshpass` / `apk add …` or `install.sh --with-ssh`. `xguardctl logs` shows the `ssh` stderr. With a password the node uses `sshpass`; otherwise a key at `/etc/xguard/id_ed25519` (`xguardctl genkey`, then append the printed public key to the server's `authorized_keys`). The host key is trusted on first use and stored in `/etc/xguard/known_hosts` (delete the line if the server was reinstalled). Passwords containing `|` are not supported.
+SSH nodes need the OpenSSH client (OpenWrt's own dropbear `ssh` has no `-D`). It is installed with xguard since 3.0.2 (before: only with `--with-ssh`); on an older install or if it was removed: `opkg install openssh-client openssh-keygen sshpass` / `apk add …`, or upgrade xguard. `xguardctl logs` shows the `ssh` stderr. With a password the node uses `sshpass`; otherwise a key at `/etc/xguard/id_ed25519` (`xguardctl genkey`, then append the printed public key to the server's `authorized_keys`). The host key is trusted on first use and stored in `/etc/xguard/known_hosts` (delete the line if the server was reinstalled). Passwords containing `|` are not supported.
 
 ## Testing the kill-switch yourself
 

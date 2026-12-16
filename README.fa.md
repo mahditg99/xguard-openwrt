@@ -34,7 +34,7 @@ xguard یک **بسته** برای OpenWrt نصب‌شده است (۲۲.۰۳ به
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh                    # گزینه‌ها: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
-اگر GitHub روی شبکهٔ روتر بسته است، روی PC از [آخرین Release](../../releases/latest) فایل `install.sh`، بستهٔ نسخهٔ OpenWrt خودتان (حدود ۱۳۰ کیلوبایت، برای همهٔ CPUها یکی) و `xray-<arch>.gz` با `.sha256` مخصوص CPU را بگیرید (`xray-arm64-v8a` برای AX3000T، `xray-mips32le` برای روترهای MT7621 مثل 4A Gigabit؛ ۱۰ تا ۱۳ مگابایت)، همه را در یک پوشه روی روتر کپی کنید (`scp -O`) و همان‌جا `sh install.sh` را اجرا کنید. روی روتر با فلش کم `--keep-dnsmasq` را اضافه کنید؛ کلاینت SSH (۵ مگابایت) فقط با `--with-ssh` نصب می‌شود.
+اگر GitHub روی شبکهٔ روتر بسته است، روی PC از [آخرین Release](../../releases/latest) فایل `install.sh`، بستهٔ نسخهٔ OpenWrt خودتان (حدود ۱۳۰ کیلوبایت، برای همهٔ CPUها یکی) و `xray-<arch>.gz` با `.sha256` مخصوص CPU را بگیرید (`xray-arm64-v8a` برای AX3000T، `xray-mips32le` برای روترهای MT7621 مثل 4A Gigabit؛ ۱۰ تا ۱۳ مگابایت)، همه را در یک پوشه روی روتر کپی کنید (`scp -O`) و همان‌جا `sh install.sh` را اجرا کنید. روی روتر با فلش کم `--keep-dnsmasq` را اضافه کنید.
 
 بعد `http://<router>/xguard/` را باز کنید ← **نودها**: لینک را بچسبانید ← **شبکه**: مشخص کنید چه چیزی از VPN رد شود ← **فعال** را روشن کنید.
 
@@ -53,7 +53,7 @@ sh /tmp/install.sh                    # گزینه‌ها: --storage ram|flash|s
 ```
 
 - `files/` محتوای بسته است (init، ناظر، مولدهای ucode، API، صفحهٔ وب) و به معماری وابسته نیست؛ فقط xray-core برای هر CPU جداست.
-- وابستگی‌ها (با opkg/apk نصب می‌شوند، حدود ۱٫۶ مگابایت): `ucode` و ماژول‌هایش، `rpcd-mod-ucode`، `uhttpd-mod-ubus`، `firewall4`، `kmod-nft-tproxy`، `ip-full`، `zram-swap`، `unzip` و — با نصب‌کننده، اختیاری — `dnsmasq-full` (۱٫۴ مگابایت بیشتر). کلاینت SSH (۵ مگابایت، فقط برای نودهای SSH) فقط با `--with-ssh` نصب می‌شود.
+- وابستگی‌ها (با opkg/apk نصب می‌شوند، حدود ۱٫۶ مگابایت): `ucode` و ماژول‌هایش، `rpcd-mod-ucode`، `uhttpd-mod-ubus`، `firewall4`، `kmod-nft-tproxy`، `ip-full`، `zram-swap`، `unzip`، کلاینت SSH (`openssh-client`، `openssh-keygen`، `sshpass`؛ حدود ۲ مگابایت، لازم برای نودهای SSH) و — با نصب‌کننده، اختیاری — `dnsmasq-full` (۱٫۴ مگابایت بیشتر).
 - xray-core همان باینری رسمی و دست‌نخورده است (یا نسخهٔ مخزن بسته‌های روتر) و با SHA-256 / امضای مخزن بررسی می‌شود.
 
 ## محدودیت‌هایی که باید بدانید

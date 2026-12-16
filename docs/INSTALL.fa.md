@@ -11,7 +11,7 @@ xguard یک **بسته** است که روی روتری نصب می‌شود که
 | OpenWrt | **22.03، 23.05، 24.10 یا 25.12** (و بعدتر). 22.03 تا 24.10 از `opkg` استفاده می‌کنند ← فایل `.ipk`؛ 25.12 به بعد از `apk` ← فایل `.apk`. OpenWrt 21.02 و قدیمی‌تر پشتیبانی نمی‌شوند: `ucode` و `firewall4` ندارند که xguard روی آن‌ها ساخته شده. |
 | روتر | هر مدلی که OpenWrt پشتیبانی می‌کند، با هر CPU (MIPS، ARM، AArch64، x86، RISC-V). xray-core خودکار برای CPU روتر دانلود می‌شود. آزموده‌شده: **Xiaomi AX3000T** (MediaTek Filogic، aarch64، ۲۵۶ مگابایت)، **Xiaomi 4A Gigabit** (MT7621، mipsel، ۱۲۸ مگابایت). |
 | RAM | حداقل ۱۲۸ مگابایت. با ۱۲۸ مگابایت اگر می‌شود xray را روی فلش بگذارید (بخش ۴)، وگرنه در RAM با zram. |
-| فلش | خود xguard و وابستگی‌هایی که روی یک روتر معمولی لازم دارد روی هم حدود **۱٫۶ مگابایت** فضا می‌گیرد (حدود ۰٫۶ مگابایت دانلود؛ اعداد برای mipsel با OpenWrt 24.10 — `ip-full`، ماژول‌های `ucode`، `rpcd`، ماژول‌های `uhttpd`، `kmod-nft-tproxy`، `unzip`، `zram-swap`). `dnsmasq-full` جای `dnsmasq` را می‌گیرد و حدود **۱٫۴ مگابایت** اضافه می‌کند (با `--keep-dnsmasq` نصب نشود). کلاینت SSH (OpenSSH + OpenSSL، حدود **۵ مگابایت**) نصب **نمی‌شود** مگر بخواهید (`--with-ssh`): فقط برای نودهای SSH است. xray به‌طور پیش‌فرض روی فلش **نیست** (در RAM است). نگه‌داشتنش روی فلش **۲۵ تا ۳۵ مگابایت** دیگر می‌خواهد. `df -h /overlay` را ببینید. |
+| فلش | خود xguard و وابستگی‌هایی که روی یک روتر معمولی لازم دارد روی هم حدود **۱٫۶ مگابایت** فضا می‌گیرد (حدود ۰٫۶ مگابایت دانلود؛ اعداد برای mipsel با OpenWrt 24.10 — `ip-full`، ماژول‌های `ucode`، `rpcd`، ماژول‌های `uhttpd`، `kmod-nft-tproxy`، `unzip`، `zram-swap`). `dnsmasq-full` جای `dnsmasq` را می‌گیرد و حدود **۱٫۴ مگابایت** اضافه می‌کند (با `--keep-dnsmasq` نصب نشود). کلاینت SSH (`openssh-client`، `openssh-keygen`، `sshpass`؛ حدود **۲ مگابایت** دانلود و **۱ تا ۵ مگابایت** نصب‌شده — اگر OpenSSL از قبل روی روتر باشد کمتر) همراه xguard نصب می‌شود: نودهای SSH و منابع `ssh://` xray به آن نیاز دارند. xray به‌طور پیش‌فرض روی فلش **نیست** (در RAM است). نگه‌داشتنش روی فلش **۲۵ تا ۳۵ مگابایت** دیگر می‌خواهد. `df -h /overlay` را ببینید. |
 | اینترنت | روتر باید به مخزن بسته‌هایش دسترسی داشته باشد (`opkg update` / `apk update` کار کند) و ساعتش درست باشد. |
 | نود VPN | لینک `vless://` / `vmess://` / `trojan://` / `ss://` / `socks://`، یا JSON خام outbound برای xray، یا یک سرور SSH. |
 
@@ -42,7 +42,7 @@ ssh root@<router> 'cd /tmp/xg && sh install.sh'
 1. نسخهٔ OpenWrt را بررسی می‌کند و `opkg` یا `apk` را انتخاب می‌کند؛
 2. فهرست بسته‌ها را به‌روز می‌کند؛
 3. `dnsmasq` را با **`dnsmasq-full`** عوض می‌کند (فایل `/etc/config/dhcp` دقیقاً همان‌طور که بود می‌ماند؛ همه چیز قبل از حذف نسخهٔ قبلی دانلود می‌شود)؛
-4. xguard **و همهٔ وابستگی‌هایش** را نصب می‌کند (ماژول‌های `ucode`، `rpcd-mod-ucode`، `uhttpd-mod-ubus`، `kmod-nft-tproxy`، `ip-full`، `zram-swap`، `unzip`، …؛ کلاینت SSH فقط با `--with-ssh`)؛
+4. xguard **و همهٔ وابستگی‌هایش** را نصب می‌کند (ماژول‌های `ucode`، `rpcd-mod-ucode`، `uhttpd-mod-ubus`، `kmod-nft-tproxy`، `ip-full`، `zram-swap`، `unzip`، کلاینت SSH (`openssh-client`، `openssh-keygen`، `sshpass`)، …)؛
 5. xray-core را برای CPU همین روتر دانلود می‌کند (از GitHub، یا اگر GitHub بسته است از مخزن بسته‌های روتر)؛
 6. آدرس صفحهٔ وب را نشان می‌دهد.
 
@@ -55,7 +55,7 @@ ssh root@<router> 'cd /tmp/xg && sh install.sh'
 | `--storage ram\|flash\|system` | محل نگهداری xray (بخش ۴)؛ پیش‌فرض `ram` |
 | `--no-xray` | xray الان دانلود نشود (وقتی xguard را روشن کنید دانلود می‌شود) |
 | `--keep-dnsmasq` | همان `dnsmasq` ساده بماند (پایین را ببینید)؛ حدود ۱٫۴ مگابایت فلش صرفه‌جویی می‌شود |
-| `--with-ssh` | `openssh-client`، `openssh-keygen`، `sshpass` هم نصب شود (حدود ۵ مگابایت): فقط برای نودهای SSH و منابع `ssh://` |
+| `--with-ssh` | دیگر لازم نیست (پذیرفته و نادیده گرفته می‌شود): کلاینت SSH همیشه نصب می‌شود |
 
 با `wget … | sh -s -- --storage flash` هم می‌شود گزینه داد.
 

@@ -3,11 +3,12 @@
 > Verified on a real **Xiaomi AX3000T** (OpenWrt 24.10, aarch64) and in OpenWrt 22.03 / 23.05 / 24.10 / 25.12 rootfs images (packages install with their dependencies; all test suites pass). Keep a backup of your settings. / روی **Xiaomi AX3000T** واقعی (OpenWrt 24.10) و در ایمیج‌های OpenWrt 22.03 / 23.05 / 24.10 / 25.12 آزموده شده. از تنظیمات پشتیبان بگیرید.
 
 ### What's new in 3.0 / تغییرات این نسخه
+- **3.0.2: the SSH client is installed with xguard** (`openssh-client`, `openssh-keygen`, `sshpass` are now dependencies). Before, SSH-tunnel nodes silently did not start unless `--with-ssh` was used. Upgrading from 3.0.x installs them. / **کلاینت SSH همراه xguard نصب می‌شود** (`openssh-client`، `openssh-keygen`، `sshpass` حالا وابستگی‌اند). قبلاً بدون `--with-ssh` نود SSH بی‌صدا راه نمی‌افتاد. ارتقا از 3.0.x آن‌ها را نصب می‌کند.
 - **3.0.1: the router's own traffic through the VPN** (`router_mode vpn`, off by default): opkg, NTP and wget on the router go through xray like a device. / **ترافیک خود روتر از VPN** (`router_mode vpn`، پیش‌فرض خاموش).
 - **Web UI in Persian and English:** a `FA / EN` switch (also on the login screen); the page turns right-to-left or left-to-right and dates follow the language. Persian stays the default. / **صفحهٔ وب فارسی و انگلیسی:** دکمهٔ `FA / EN` (در صفحهٔ ورود هم)؛ جهت صفحه و تاریخ‌ها با زبان عوض می‌شوند. پیش‌فرض فارسی است.
 - **New look:** sidebar (bottom bar on phones), light and dark theme, and a Status tab that draws the route traffic takes (devices → kill-switch → xray → node), so you see at a glance that the direct route stays closed when the tunnel drops. The Vazirmatn font is bundled (no CDN, works offline). / **ظاهر جدید:** منوی کناری (در موبایل نوار پایین)، حالت روشن و تاریک، و تب وضعیت که مسیر ترافیک را نشان می‌دهد (دستگاه‌ها ← kill-switch ← xray ← نود)، پس پیداست که با قطع تونل راه مستقیم بسته می‌ماند. فونت وزیرمتن همراه صفحه است (بدون CDN، بدون اینترنت هم کار می‌کند).
-- **Light install (from 2.0.1):** the package is ~130 KB and the same for every CPU; xray is a separate per-CPU file and lives in RAM by default; the SSH client is optional (`install.sh --with-ssh`). The per-CPU bundles of 2.0.0 are gone. / **نصب سبک (از 2.0.1):** بسته حدود ۱۳۰ کیلوبایت و برای همهٔ CPUها یکی است؛ xray فایل جدای هر CPU است و به‌طور پیش‌فرض در RAM می‌ماند؛ کلاینت SSH اختیاری است (`install.sh --with-ssh`). بسته‌های سنگین هر CPU در 2.0.0 حذف شدند.
-- **Upgrading from 2.x:** installing just the new package keeps your settings (`opkg install xguard_@IPKVER@-1_all.ipk`); opkg then removes the SSH client if nothing else needs it — reinstall it with `install.sh --with-ssh` if you use SSH-tunnel nodes. / **ارتقا از 2.x:** نصب فقط بستهٔ جدید تنظیمات را نگه می‌دارد؛ opkg کلاینت SSH را اگر چیز دیگری لازمش نداشته باشد حذف می‌کند — اگر نود SSH دارید با `install.sh --with-ssh` دوباره نصبش کنید.
+- **Light install (from 2.0.1):** the package is ~130 KB and the same for every CPU; xray is a separate per-CPU file and lives in RAM by default; the SSH client is installed with the package since 3.0.2. The per-CPU bundles of 2.0.0 are gone. / **نصب سبک (از 2.0.1):** بسته حدود ۱۳۰ کیلوبایت و برای همهٔ CPUها یکی است؛ xray فایل جدای هر CPU است و به‌طور پیش‌فرض در RAM می‌ماند؛ کلاینت SSH از 3.0.2 همراه بسته نصب می‌شود. بسته‌های سنگین هر CPU در 2.0.0 حذف شدند.
+- **Upgrading from 2.x:** installing just the new package keeps your settings (`opkg install xguard_@IPKVER@-1_all.ipk`); from 3.0.2 the SSH client is installed with it. / **ارتقا از 2.x:** نصب فقط بستهٔ جدید تنظیمات را نگه می‌دارد؛ از 3.0.2 کلاینت SSH هم همراهش نصب می‌شود.
 
 Full list / فهرست کامل: [CHANGELOG.md](https://github.com/OWNER/REPO/blob/@TAG@/CHANGELOG.md)
 
@@ -40,7 +41,7 @@ Each `xray-<arch>.gz` has a `.sha256` next to it. / کنار هر `xray-<arch>.g
 **Router can reach GitHub / روتر به GitHub دسترسی دارد:**
 ```sh
 wget -O /tmp/install.sh https://github.com/OWNER/REPO/releases/download/@TAG@/install.sh
-sh /tmp/install.sh            # --storage ram|flash|system   --keep-dnsmasq   --with-ssh
+sh /tmp/install.sh            # --storage ram|flash|system   --keep-dnsmasq
 ```
 **GitHub blocked on the router / GitHub روی روتر بسته است:** on a PC download `install.sh`, the package for your OpenWrt and `xray-<arch>.gz` + `.sha256` for your CPU; copy all four into one directory on the router (`scp -O`) and run `sh install.sh` there. The router still needs its OpenWrt feeds (downloads.openwrt.org) for the dependencies. / روی PC فایل `install.sh`، بستهٔ نسخهٔ OpenWrt خود و `xray-<arch>.gz` با `.sha256` را بگیرید، هر چهار فایل را در یک پوشه روی روتر کپی کنید و همان‌جا `sh install.sh` را اجرا کنید. روتر برای وابستگی‌ها همچنان به مخزن OpenWrt نیاز دارد.
 

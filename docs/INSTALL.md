@@ -11,7 +11,7 @@ xguard is a **package** that you install on a router that already runs OpenWrt. 
 | OpenWrt | **22.03, 23.05, 24.10 or 25.12** (and later). 22.03–24.10 use `opkg` → `.ipk`; 25.12+ uses `apk` → `.apk`. OpenWrt 21.02 and older are not supported: they have no `ucode` and no `firewall4`, which xguard is built on. |
 | Router | Any model OpenWrt supports, any CPU (MIPS, ARM, AArch64, x86, RISC-V). xray-core is downloaded for the router's CPU automatically. Tested: **Xiaomi AX3000T** (MediaTek Filogic, aarch64, 256 MB), **Xiaomi 4A Gigabit** (MT7621, mipsel, 128 MB). |
 | RAM | 128 MB minimum. With 128 MB keep xray on flash if you can (see step 4), or in RAM with zram. |
-| Flash | xguard itself and the dependencies it needs on a typical router add up to about **1.6 MB** installed (≈ 0.6 MB to download; numbers for mipsel OpenWrt 24.10 — `ip-full`, `ucode` modules, `rpcd`, `uhttpd` modules, `kmod-nft-tproxy`, `unzip`, `zram-swap`). `dnsmasq-full` replaces `dnsmasq` and adds about **1.4 MB** (skip it with `--keep-dnsmasq`). The SSH client (OpenSSH + OpenSSL, about **5 MB**) is **not** installed unless you ask (`--with-ssh`): it is only for SSH-tunnel nodes. xray is **not** on flash by default (RAM). Keeping it on flash needs another **~25–35 MB**. Check `df -h /overlay`. |
+| Flash | xguard itself and the dependencies it needs on a typical router add up to about **1.6 MB** installed (≈ 0.6 MB to download; numbers for mipsel OpenWrt 24.10 — `ip-full`, `ucode` modules, `rpcd`, `uhttpd` modules, `kmod-nft-tproxy`, `unzip`, `zram-swap`). `dnsmasq-full` replaces `dnsmasq` and adds about **1.4 MB** (skip it with `--keep-dnsmasq`). The SSH client (`openssh-client`, `openssh-keygen`, `sshpass`: about **2 MB** to download, **1–5 MB** installed — less when OpenSSL is already on the router) is installed with xguard: SSH-tunnel nodes and `ssh://` xray sources need it. xray is **not** on flash by default (RAM). Keeping it on flash needs another **~25–35 MB**. Check `df -h /overlay`. |
 | Internet | The router must reach its package feeds (`opkg update` / `apk update` must work) and have a correct clock. |
 | A VPN node | A `vless://` / `vmess://` / `trojan://` / `ss://` / `socks://` link, a raw xray outbound JSON, or an SSH server. |
 
@@ -42,7 +42,7 @@ The installer:
 1. checks the OpenWrt version and picks `opkg` or `apk`;
 2. updates the package lists;
 3. replaces `dnsmasq` by **`dnsmasq-full`** (your `/etc/config/dhcp` is kept exactly as it was; everything is downloaded before the old one is removed);
-4. installs xguard **and all its dependencies** (`ucode` modules, `rpcd-mod-ucode`, `uhttpd-mod-ubus`, `kmod-nft-tproxy`, `ip-full`, `zram-swap`, `unzip`, …; the SSH client only with `--with-ssh`);
+4. installs xguard **and all its dependencies** (`ucode` modules, `rpcd-mod-ucode`, `uhttpd-mod-ubus`, `kmod-nft-tproxy`, `ip-full`, `zram-swap`, `unzip`, the SSH client (`openssh-client`, `openssh-keygen`, `sshpass`), …);
 5. downloads xray-core for this router's CPU (from GitHub, or from the router's package feed if GitHub is blocked);
 6. prints the address of the web UI.
 
@@ -55,7 +55,7 @@ Options (`sh install.sh --help`):
 | `--storage ram\|flash\|system` | where xray lives (step 4); default `ram` |
 | `--no-xray` | do not download xray now (it is downloaded when you enable xguard) |
 | `--keep-dnsmasq` | keep the plain `dnsmasq` (see below); saves ~1.4 MB of flash |
-| `--with-ssh` | also install `openssh-client`, `openssh-keygen`, `sshpass` (~5 MB): only for SSH-tunnel nodes and `ssh://` xray sources |
+| `--with-ssh` | no longer needed (accepted, ignored): the SSH client is always installed |
 
 With `wget … | sh -s -- --storage flash` options also work when piping.
 

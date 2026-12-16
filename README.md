@@ -34,7 +34,7 @@ On the router (OpenWrt 22.03+, online), as root:
 wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
 sh /tmp/install.sh                    # options: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
-If GitHub is blocked on your router's network, download `install.sh`, the package for your OpenWrt (~130 KB, the same for every CPU) and `xray-<arch>.gz` + `.sha256` for your CPU (`xray-arm64-v8a` for the AX3000T, `xray-mips32le` for MT7621 routers like the 4A Gigabit; 10–13 MB) from the [latest release](../../releases/latest) on a PC, copy them into one directory on the router (`scp -O`) and run `sh install.sh` there. On a small-flash router add `--keep-dnsmasq`; the SSH client (5 MB) is only installed with `--with-ssh`.
+If GitHub is blocked on your router's network, download `install.sh`, the package for your OpenWrt (~130 KB, the same for every CPU) and `xray-<arch>.gz` + `.sha256` for your CPU (`xray-arm64-v8a` for the AX3000T, `xray-mips32le` for MT7621 routers like the 4A Gigabit; 10–13 MB) from the [latest release](../../releases/latest) on a PC, copy them into one directory on the router (`scp -O`) and run `sh install.sh` there. On a small-flash router add `--keep-dnsmasq`.
 
 Then open `http://<router>/xguard/` → **Nodes**: paste a link → **Network**: choose what uses the VPN → switch **Enable** on.
 
@@ -53,7 +53,7 @@ Details: **[docs/INSTALL.md](docs/INSTALL.md)** · [Configuration](docs/CONFIGUR
 ```
 
 - `files/` is the package payload (init script, supervisor, ucode generators, rpcd API, web UI). It is architecture independent; only xray-core is per CPU.
-- Dependencies (installed by opkg/apk, about 1.6 MB installed): `ucode` + modules, `rpcd-mod-ucode`, `uhttpd-mod-ubus`, `firewall4`, `kmod-nft-tproxy`, `ip-full`, `zram-swap`, `unzip` and — via the installer, optional — `dnsmasq-full` (+1.4 MB). The SSH client (5 MB, for SSH-tunnel nodes only) is installed only with `--with-ssh`.
+- Dependencies (installed by opkg/apk, about 1.6 MB installed): `ucode` + modules, `rpcd-mod-ucode`, `uhttpd-mod-ubus`, `firewall4`, `kmod-nft-tproxy`, `ip-full`, `zram-swap`, `unzip` the SSH client (`openssh-client`, `openssh-keygen`, `sshpass`; ~2 MB, needed by SSH-tunnel nodes) and — via the installer, optional — `dnsmasq-full` (+1.4 MB).
 - xray-core is the unmodified official binary (or the one from your package feed), verified by SHA-256 / the feed signature.
 
 ## Limits you should know

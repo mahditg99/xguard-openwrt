@@ -486,7 +486,7 @@ start_ssh() {
 	info=$(gen nodeinfo "$CUR") || return 1
 	type=${info%%|*}
 	[ "$type" = ssh ] || return 0
-	# OpenSSH is optional (about 5 MB of flash): `install.sh --with-ssh` or `opkg/apk add openssh-client sshpass`. OpenWrt's
+	# OpenSSH is a dependency of the package (opkg/apk install it with xguard); if it was removed: `opkg/apk add openssh-client sshpass`. OpenWrt's
 	# own "ssh" is dropbear's dbclient, which has no -D (dynamic forwarding).
 	if ! ssh -V 2>&1 | grep -q OpenSSH; then
 		log "node $CUR is an SSH tunnel but OpenSSH is not installed (opkg install openssh-client sshpass / apk add openssh-client sshpass)"
