@@ -4,12 +4,14 @@
 // Authentication/ACL is handled by rpcd (root login, see /usr/share/rpcd/acl.d/xguard.json).
 
 import { cursor } from 'uci';
-import { readfile, writefile, lsdir, stat, popen } from 'fs';
+import { readfile, writefile, lsdir, stat, popen, open, unlink, mkdir } from 'fs';
 import { parse_link } from '/usr/lib/xguard/links.uc';
 import { load_config, classify_bypass, xg_cursor, xray_bin, xray_storage, xray_arch, wan_ifaces, mem_limits, aslice } from '/usr/lib/xguard/core.uc';
 import { report } from '/usr/lib/xguard/acctlib.uc';
 
 const RUN = '/tmp/xguard';
+const UPD = '/tmp/xguard-update';
+const UPDATE = '/usr/libexec/xguard/update';
 
 function cur() {
 	return xg_cursor();
@@ -111,6 +113,8 @@ function status() {
 		wan_used: wan_ifaces(cfg.main),
 		dnsmasq_nftset: (index(sh_out('dnsmasq --version | head -n2'), 'nftset') >= 0 && index(sh_out('dnsmasq --version | head -n2'), 'no-nftset') < 0),
 		mem_limit: lim.limit, rss_kill: lim.kill,
+		pkg_format: stat('/etc/apk') ? 'apk' : 'ipk',
+		version: trim(replace(readfile('/etc/xguard.version') || '', /^xguard\s*/, '')),
 		openwrt: trim(replace(rel.DISTRIB_DESCRIPTION || '', /'/g, '')),
 		board: trim(readfile('/tmp/sysinfo/model') || ''),
 		mem_total_kb: mi.MemTotal || 0,
@@ -453,6 +457,72 @@ const methods = {
 		call: function() {
 			system('flock /tmp/xguard/acct.lock ucode /usr/lib/xguard/acct.uc clear >/dev/null 2>&1', 20000);
 			return { ok: true };
+		}
+	},
+	// ---- self-update (see /usr/libexec/xguard/update) ----
+	// ask GitHub for the latest release; the answer says whether it is newer than the installed version
+	update_check: {
+		call: function() {
+			let p = popen("'" + UPDATE + "' check 2>/dev/null");
+			let t = p ? trim(p.read('all') || '') : '';
+			if (p)
+				p.close();
+			try {
+				return json(t);
+			} catch (e) {
+				return { error: 'no answer from the update helper' };
+			}
+		}
+	},
+	// start the update in the background: source "github" (latest release) or "file" (the uploaded package)
+	update_start: {
+		args: { source: 'github' },
+		call: function(req) {
+			if (!(req.args.source in [ 'github', 'file' ]))
+				return { error: 'unknown source' };
+			mkdir(UPD);
+			// own session: the package's post-install script restarts rpcd, which must not take the update with it
+			system("if command -v setsid >/dev/null 2>&1; then setsid '" + UPDATE + "' run " + req.args.source + " >/dev/null 2>&1 & "
+				+ "else '" + UPDATE + "' run " + req.args.source + " >/dev/null 2>&1 & fi");
+			return { ok: true };
+		}
+	},
+	update_status: {
+		call: function() {
+			let st = trim(readfile(UPD + '/state') || '');
+			let pid = trim(readfile(UPD + '/pid') || '');
+			if (st == 'running' && !(pid != '' && stat('/proc/' + pid)))
+				st = 'error';
+			return { state: st, msg: trim(readfile(UPD + '/msg') || ''), log: sh_read(UPD + '/log', 40),
+				time: (stat(UPD + '/state') || {}).mtime || 0, now: time() };
+		}
+	},
+	// the web UI sends a package in pieces (base64): ubus requests are small
+	update_upload: {
+		args: { data: '', first: false, name: '' },
+		call: function(req) {
+			let a = req.args;
+			let is_apk = (system("test -d /etc/apk && command -v apk >/dev/null 2>&1") == 0);
+			let f = UPD + '/upload.' + (is_apk ? 'apk' : 'ipk');
+			if (a.first) {
+				mkdir(UPD);
+				unlink(f);
+				writefile(UPD + '/upload.name', replace('' + a.name, /[^A-Za-z0-9._~+-]/g, '_'));
+				if (!match('' + a.name, is_apk ? /\.apk$/ : /\.ipk$/))
+					return { error: is_apk ? 'this router uses apk: choose an xguard-*.apk file' : 'this router uses opkg: choose an xguard_*.ipk file' };
+			}
+			let bin = b64dec('' + a.data);
+			if (bin == null)
+				return { error: 'bad data' };
+			let sz = (stat(f) || {}).size || 0;
+			if (sz + length(bin) > 3 * 1024 * 1024)
+				return { error: 'file too large for an xguard package' };
+			let fh = open(f, 'a');
+			if (!fh)
+				return { error: 'cannot write ' + f };
+			fh.write(bin);
+			fh.close();
+			return { ok: true, size: sz + length(bin) };
 		}
 	},
 	logs: {

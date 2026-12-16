@@ -18,6 +18,7 @@ It is a **package** for an existing OpenWrt installation (22.03 or newer, any mo
 - **VPN per interface or device**: each interface (Wi‑Fi, LAN port…) or device (MAC/IP) is `vpn`, `direct` or `block`; global default *everything direct* or *everything VPN*.
 - **Real kill-switch (fail-closed)**: nftables rules are loaded *before* the network comes up and stay in place across xray restarts, node switches and crashes. WAN interfaces are detected from the firewall (WAN port, PPPoE, Wi‑Fi client uplink, …).
 - **Per-user site blocking**: block sites/apps/addresses for one device only — everybody else is unaffected — plus a global blacklist. Enforced in the firewall (DNS-learned addresses) and, for VPN traffic, by xray's SNI check.
+- **Updates from the web UI:** shows the installed version, checks GitHub for a newer release and installs it (or installs an uploaded `.ipk`/`.apk` when GitHub is blocked).
 - **Everything xray supports**: `vless://`, `vmess://`, `trojan://`, `ss://`, `socks://` links (TCP, WS, gRPC, HTTPUpgrade, XHTTP, mKCP, TLS, Reality, Vision) **plus raw xray outbound JSON** (WireGuard, Hysteria, `dialerProxy` chains, …); a form editor for fragment, fingerprint, mux, …
 - **SSH tunnel** as an outbound (`ssh -D` → xray socks outbound).
 - **Retries forever**: endless restarts with capped backoff, failover to the next node, endless download retries.

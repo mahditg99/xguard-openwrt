@@ -1,0 +1,118 @@
+#!/bin/sh
+# xguard self-update. Called by the web UI through rpcd (xguard.uc: update_check / update_start), or by hand:
+#
+#   update check            ask GitHub for the latest release; prints JSON (current, latest, newer, notes, ...)
+#   update run github       download the latest release package, verify it (SHA256SUMS) and install it
+#   update run file         install the package the web UI uploaded to /tmp/xguard-update/upload.<ipk|apk>
+#
+# `run` writes its progress to /tmp/xguard-update/state (running | ok | error), .../msg and .../log, because the
+# package's post-install script restarts rpcd, which ends the web UI's session in the middle of an update.
+# The repository can be changed with `option update_repo 'owner/name'` in /etc/config/xguard.
+
+RUN=/tmp/xguard-update
+LIB=${XGUARD_LIB:-/usr/lib/xguard}
+mkdir -p "$RUN"
+
+REPO=$(uci -q get xguard.main.update_repo)
+REPO=${REPO:-mahditg99/xguard-openwrt}
+
+if command -v apk >/dev/null 2>&1 && [ -d /etc/apk ]; then PM=apk; else PM=opkg; fi
+CUR=$(sed -n 's/^xguard v\{0,1\}//p' /etc/xguard.version 2>/dev/null | head -n1)
+
+log() { echo "$*" >> "$RUN/log"; }
+state() { echo "$1" > "$RUN/state"; [ -z "$2" ] || echo "$2" > "$RUN/msg"; }
+fail() { log "ERROR: $*"; state error "$*"; rm -f "$RUN/pid"; exit 1; }
+cmp() { ucode "$LIB/update.uc" cmp "$1" "$2"; }
+
+fetch_release() {
+	uclient-fetch -q -T 20 -U xguard-update -O "$RUN/release.json" "https://api.github.com/repos/$REPO/releases/latest" 2>"$RUN/err"
+}
+
+# version of an xguard package file ($1), empty when it is not one
+pkg_version() {
+	local f="$1" v
+	if [ "$PM" = apk ]; then
+		v=$(cat "$RUN/upload.name" 2>/dev/null || basename "$f")
+		echo "$v" | sed -n 's/^xguard-\([0-9][0-9.]*\)-r[0-9]*\.apk$/\1/p'
+	else
+		v=$(tar -xzOf "$f" ./control.tar.gz 2>/dev/null | tar -xzOf - ./control 2>/dev/null)
+		echo "$v" | grep -q '^Package: xguard$' || return 0
+		echo "$v" | sed -n 's/^Version: \([0-9][0-9.]*\)-[0-9]*$/\1/p'
+	fi
+}
+
+install_pkg() {
+	local f="$1" newv
+	newv=$(pkg_version "$f")
+	[ -n "$newv" ] || fail "this is not an xguard package for $PM ($(basename "$f"))"
+	[ "$(cmp "$newv" "$CUR")" = 1 ] || fail "version $newv is not newer than the installed $CUR"
+	log "installing xguard $newv (installed: $CUR) with $PM"
+	if [ "$PM" = apk ]; then
+		apk add --allow-untrusted "$f" >> "$RUN/log" 2>&1 || fail "apk add failed (see the log)"
+	else
+		if ! opkg install "$f" >> "$RUN/log" 2>&1; then
+			log "opkg install failed; updating the package lists and trying once more"
+			opkg update >> "$RUN/log" 2>&1
+			opkg install "$f" >> "$RUN/log" 2>&1 || fail "opkg install failed (see the log)"
+		fi
+	fi
+	CUR=$(sed -n 's/^xguard v\{0,1\}//p' /etc/xguard.version 2>/dev/null | head -n1)
+	[ "$(cmp "$CUR" "$newv")" = 0 ] || fail "the package was not installed (still $CUR)"
+	rm -f /etc/config/xguard-opkg      # opkg keeps the package's default config next to a changed one: not needed
+	log "done: xguard $CUR"
+	state ok "xguard $CUR"
+}
+
+case "$1" in
+check)
+	if ! fetch_release; then
+		echo "{\"error\":\"cannot reach GitHub: $(tr -d '"\\\r\n' < "$RUN/err" 2>/dev/null | cut -c1-120)\"}"
+		exit 0
+	fi
+	ucode "$LIB/update.uc" check "$CUR" "$PM" "$REPO" < "$RUN/release.json"
+	;;
+run)
+	if [ -f "$RUN/pid" ] && kill -0 "$(cat "$RUN/pid")" 2>/dev/null; then
+		echo "an update is already running" >&2; exit 1
+	fi
+	echo $$ > "$RUN/pid"
+	: > "$RUN/log"; rm -f "$RUN/msg"; state running
+	case "$2" in
+	github)
+		log "asking GitHub for the latest release of $REPO"
+		fetch_release || fail "cannot reach GitHub: $(cat "$RUN/err" 2>/dev/null | head -n1)"
+		ASSET=; URL=; SUMS=; NEWER=0; ERROR=
+		while IFS== read -r k v; do
+			case "$k" in ASSET) ASSET=$v;; URL) URL=$v;; SUMS) SUMS=$v;; NEWER) NEWER=$v;; ERROR) ERROR=$v;; LATEST) LATEST=$v;; esac
+		done <<EOF
+$(ucode "$LIB/update.uc" shell "$CUR" "$PM" "$REPO" < "$RUN/release.json")
+EOF
+		[ -z "$ERROR" ] || fail "$ERROR"
+		[ "$NEWER" = 1 ] || fail "already up to date ($CUR)"
+		F="$RUN/$ASSET"
+		log "downloading $ASSET"
+		uclient-fetch -q -T 60 -U xguard-update -O "$F" "$URL" 2>>"$RUN/log" && [ -s "$F" ] || fail "download failed: $URL"
+		[ -n "$SUMS" ] || fail "the release has no SHA256SUMS file: refusing to install an unverified package"
+		uclient-fetch -q -T 30 -U xguard-update -O "$RUN/SHA256SUMS" "$SUMS" 2>>"$RUN/log" || fail "cannot download SHA256SUMS"
+		WANT=$(awk -v f="$ASSET" '$2 == f || $2 == "*" f { print $1; exit }' "$RUN/SHA256SUMS")
+		GOT=$(sha256sum "$F" | cut -d' ' -f1)
+		[ -n "$WANT" ] && [ "$WANT" = "$GOT" ] || fail "sha256 mismatch for $ASSET"
+		log "sha256 ok"
+		install_pkg "$F"
+		rm -f "$F" "$RUN/SHA256SUMS" "$RUN/release.json"
+		;;
+	file)
+		F="$RUN/upload.$([ "$PM" = apk ] && echo apk || echo ipk)"
+		[ -s "$F" ] || fail "no uploaded package"
+		install_pkg "$F"
+		rm -f "$F" "$RUN/upload.name"
+		;;
+	*) fail "unknown source" ;;
+	esac
+	rm -f "$RUN/pid"
+	;;
+*)
+	echo "usage: update check | update run github | update run file" >&2
+	exit 2
+	;;
+esac

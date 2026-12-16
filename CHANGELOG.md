@@ -1,13 +1,17 @@
 # Changelog / تاریخچهٔ تغییرات
 
-## 3.0.2 — the SSH client is installed with xguard / کلاینت SSH همراه xguard نصب می‌شود
+## 3.0.2 — version and self-update in the web UI, SSH client included / نسخه و به‌روزرسانی در صفحهٔ وب، کلاینت SSH همراه بسته
 
 **EN**
+- **Version shown** in the page header and in *Settings → Version & update*.
+- **Self-update from the web UI:** *Check for updates* asks GitHub for the latest release (through the router, so it works through the VPN too); *Update from GitHub* downloads the package for this router (`.ipk` or `.apk`), verifies it against the release's `SHA256SUMS`, and installs it with opkg/apk; *Update from a file* uploads an `xguard_*.ipk` / `xguard-*.apk` you downloaded on a PC (for routers that cannot reach GitHub). Settings are kept. The installation runs in its own session, because the package restarts rpcd and ends the web session; the page asks for the password again and reloads. Only newer versions are installed; the helper is `/usr/libexec/xguard/update` (`update check`, `update run github|file`); `option update_repo` changes the repository.
 - `openssh-client`, `openssh-keygen` and `sshpass` are now dependencies of the package (opkg and apk). Before, they came only with `install.sh --with-ssh`, so an SSH-tunnel node never started on a normal install: OpenWrt's own `ssh` is dropbear's `dbclient`, which has no `-D`. The log said `OpenSSH is not installed` and xguard kept failing over between nodes.
 - Upgrading from 3.0.x with `opkg install xguard_3.0.2-1_all.ipk` / `apk add` installs them. `install.sh --with-ssh` is still accepted but does nothing. Cost: about 2 MB to download, 1-5 MB installed (less when OpenSSL is already on the router).
 - `install.sh` warns at the end when the SSH client is missing; docs (INSTALL, TROUBLESHOOTING, README) updated.
 
 **FA**
+- **نمایش نسخه** در بالای صفحه و در *تنظیمات ← نسخه و به‌روزرسانی*.
+- **به‌روزرسانی از صفحهٔ وب:** *بررسی نسخهٔ جدید* آخرین Release را از GitHub می‌پرسد (از طریق خود روتر، پس از VPN هم کار می‌کند)؛ *به‌روزرسانی از GitHub* بستهٔ این روتر (`.ipk` یا `.apk`) را دانلود، با `SHA256SUMS` همان Release راستی‌آزمایی و با opkg/apk نصب می‌کند؛ *به‌روزرسانی از فایل* بستهٔ `xguard_*.ipk` / `xguard-*.apk` را که روی کامپیوتر دانلود کرده‌اید بارگذاری می‌کند (برای روترهایی که به GitHub نمی‌رسند). تنظیمات حفظ می‌شود. نصب در نشست جداگانه‌ای اجرا می‌شود چون بسته rpcd را ری‌استارت می‌کند و نشست وب را می‌بندد؛ صفحه دوباره رمز می‌خواهد و خودش بارگذاری می‌شود. فقط نسخهٔ جدیدتر نصب می‌شود؛ ابزار `/usr/libexec/xguard/update` است (`update check`، `update run github|file`) و `option update_repo` مخزن را عوض می‌کند.
 - `openssh-client`، `openssh-keygen` و `sshpass` حالا وابستگی بسته‌اند (opkg و apk). قبلاً فقط با `install.sh --with-ssh` می‌آمدند، برای همین در نصب معمولی نود تونل SSH هرگز راه نمی‌افتاد: `ssh` خود OpenWrt همان `dbclient` دراپبر است که `-D` ندارد. لاگ می‌گفت `OpenSSH is not installed` و xguard مدام بین نودها جابه‌جا می‌شد.
 - ارتقا از 3.0.x با `opkg install xguard_3.0.2-1_all.ipk` / `apk add` آن‌ها را نصب می‌کند. `install.sh --with-ssh` هنوز پذیرفته می‌شود ولی کاری نمی‌کند. هزینه: حدود ۲ مگابایت دانلود، ۱ تا ۵ مگابایت نصب‌شده (اگر OpenSSL از قبل روی روتر باشد کمتر).
 - `install.sh` در پایان اگر کلاینت SSH نباشد هشدار می‌دهد؛ مستندات (INSTALL، TROUBLESHOOTING، README) به‌روز شد.

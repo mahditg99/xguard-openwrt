@@ -3,12 +3,12 @@
 		"description": "xguard VPN",
 		"read": {
 			"ubus": {
-				"xguard": [ "status", "get_config", "logs", "devices", "test_link", "link_to_json", "usage" ]
+				"xguard": [ "status", "get_config", "logs", "devices", "test_link", "link_to_json", "usage", "update_status" ]
 			}
 		},
 		"write": {
 			"ubus": {
-				"xguard": [ "save_config", "command", "usage_reset", "usage_clear" ]
+				"xguard": [ "save_config", "command", "usage_reset", "usage_clear", "update_check", "update_start", "update_upload" ]
 			}
 		}
 	}

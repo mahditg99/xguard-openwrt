@@ -13,7 +13,7 @@ jobs:
 
       - name: Shell syntax (POSIX sh for the router, bash for tools)
         run: |
-          for f in files/usr/sbin/xguardd files/usr/sbin/xguardctl files/usr/sbin/xguardacct files/usr/libexec/xguard/fetch\
+          for f in files/usr/sbin/xguardd files/usr/sbin/xguardctl files/usr/sbin/xguardacct files/usr/libexec/xguard/fetch files/usr/libexec/xguard/update\
                    files/etc/init.d/xguard files/etc/uci-defaults/90-xguard tests/*.sh tools/install.sh tools/mirror/*.sh; do
             echo "sh -n $f"; sh -n "$f"
           done
@@ -56,6 +56,11 @@ jobs:
             rc=0
             sh /x/tests/test-features.sh || rc=1
             sh /x/tests/test-acct.sh     || rc=1
+            # self-update helper: version compare and release parsing
+            U=/x/files/usr/lib/xguard/update.uc
+            [ "$(ucode $U cmp 3.0.2 3.0.10)" = -1 ] && [ "$(ucode $U cmp 3.1 3.0.9)" = 1 ] && [ "$(ucode $U cmp v3.0.2 3.0.2)" = 0 ] || { echo "update.uc cmp failed"; rc=1; }
+            echo "{\"tag_name\":\"v3.0.5\",\"body\":\"n\",\"assets\":[{\"name\":\"xguard_3.0.5-1_all.ipk\",\"browser_download_url\":\"https://github.com/o/r/releases/download/v3.0.5/xguard_3.0.5-1_all.ipk\"},{\"name\":\"x.ipk\",\"browser_download_url\":\"https://evil.example/x.ipk\"}]}" > /tmp/rel.json
+            ucode $U shell 3.0.2 opkg o/r < /tmp/rel.json | grep -q "^NEWER=1" && ucode $U shell 3.0.5 opkg o/r < /tmp/rel.json | grep -q "^NEWER=0" || { echo "update.uc check failed"; rc=1; }
             sh /x/tests/sim-supervisor.sh | tee /tmp/sim.out
             grep -q "RESULT: .* 0 failed" /tmp/sim.out || rc=1
             exit $rc'

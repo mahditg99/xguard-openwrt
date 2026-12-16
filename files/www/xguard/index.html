@@ -129,7 +129,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;font
   nav{position:fixed;inset:auto 0 0 0;z-index:6;flex-direction:row;gap:0;padding:.25rem .3rem calc(.25rem + env(safe-area-inset-bottom));overflow-x:auto;background:var(--card);border-top:1px solid var(--line);scrollbar-width:none}
   nav button{flex:1 0 auto;flex-direction:column;gap:.1rem;width:auto;min-width:4.3rem;padding:.35rem .4rem;font-size:.68rem;text-align:center;white-space:nowrap}
   main{padding:1rem .8rem 6rem}
-  #hnode{display:none}
+  #hnode,#hver{display:none}
   #msg{bottom:5rem}
 }
 @media (max-width:480px){
@@ -179,6 +179,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;font
 
 <header>
   <div class="brand"><svg class="mk" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2.5l11 4v8.2c0 6.7-4.6 12.4-11 14.8C9.6 27.1 5 21.4 5 14.7V6.5z" style="fill:var(--ac)"/><path d="M12 11.5v8M16 10v11M20 11.5v8" style="stroke:var(--card);stroke-width:2.4;stroke-linecap:round"/></svg>xguard</div>
+  <span id="hver" class="hint mono" dir="ltr"></span>
   <span id="pill" class="pill t-off"><span class="led"></span><span id="pilltx">…</span></span>
   <span id="hnode" class="hint mono"></span>
   <span class="sp"></span>
@@ -262,12 +263,12 @@ try {
   if (hm) { sessionStorage.setItem('xg_sid', hm[1]); history.replaceState(null, '', location.pathname + location.search); }
 } catch (e) {}
 let sid = sessionStorage.getItem('xg_sid') || '00000000000000000000000000000000';
-async function rpc(obj, method, params) {
+async function rpc(obj, method, params, quiet) {
   const r = await fetch('/ubus', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'call', params: [sid, obj, method, params || {}] }) });
   const j = await r.json();
   if (j.error) throw new Error(j.error.message);
   const [code, data] = j.result;
-  if (code === 6) { showLogin(); throw new Error('access denied'); }
+  if (code === 6) { if (!quiet) showLogin(); throw new Error('access denied'); }
   if (code !== 0) throw new Error('ubus error ' + code);
   return data;
 }
@@ -312,12 +313,14 @@ async function load() {
   $('#enabled').checked = cfg.main.enabled === '1';
   editing = -1;
   paintHead(); render();
+  if (sessionStorage.getItem('xg_updated')) { sessionStorage.removeItem('xg_updated'); location.reload(); }   // the router now serves a newer page
 }
 function paintHead() {
   const s = curStatus();
   $('#pill').className = 'pill t-' + tone(s); $('#pilltx').textContent = stLabel(s);
   const n = st.nodes.find(x => x.id === (st.state && st.state.node));
   $('#hnode').textContent = n ? n.name : '';
+  $('#hver').textContent = st.version || '';
 }
 async function refresh() {
   try { st = await xg('status'); paintHead(); if (tab === 'status') render(); if (tab === 'logs') loadLogs(); if (tab === 'usage' && !uDay && U) loadUsage(); } catch (e) { }
@@ -782,6 +785,7 @@ function vSettings(m) {
   const M = cfg.main;
   const auto = L('خودکار: ', 'auto: ');
   const fld = (label, key, extra) => h('div', { class: 'fl' }, h('label', { class: 'f' }, label), h('input', Object.assign({ class: 'ltr', style: 'width:100%', value: M[key] || '', onchange: e => { M[key] = e.target.value; } }, extra || {})));
+  m.append(updateCard());
   m.append(storageCard());
   m.append(h('div', { class: 'card' }, h('h2', { class: 'ct' }, L('دانلود xray، DNS و تست سلامت', 'xray download, DNS and health check')),
     h('label', { class: 'f' }, L('منبع دانلود xray (هر خط یکی، به ترتیب امتحان می‌شود)', 'xray download sources (one per line, tried in order)')),
@@ -799,6 +803,107 @@ function vSettings(m) {
     h('label', { class: 'f' }, L('اینترفیس(های) WAN (ترافیک VPN‌ها به آن‌ها مسدود می‌شود)', 'WAN interface(s) (VPN traffic to them is blocked)')),
     h('input', { class: 'ltr', style: 'width:100%', placeholder: auto + (st.wan_detected || []).join(' '), value: (M.wan_if || []).join(' '), onchange: e => { M.wan_if = e.target.value.split(/\s+/).filter(Boolean); } }),
     h('p', { class: 'hint' }, L('خالی = خودکار از روی فایروال (شبکه‌های zone دارای masquerade، مثل wan، wwan یا pppoe). اکنون استفاده می‌شود: ', 'Empty = detected from the firewall (zones with masquerade, like wan, wwan or pppoe). In use now: '), h('bdi', { class: 'mono' }, (st.wan_used || []).join(' ') || '—')), saveBar()));
+}
+
+
+// ---- version and self-update -----------------------------------------------------------------------------
+// check: asks GitHub for the latest release (through the router, so it also works through the VPN);
+// install: downloads that release or takes an uploaded .ipk/.apk. The package's post-install script restarts rpcd,
+// which ends this session: the page then asks for the password again and reloads itself to get the new page.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+function updateCard() {
+  const out = h('div'), logbox = h('pre', { style: 'display:none;max-height:13rem;overflow:auto;margin:.6rem 0 0' });
+  let busy = false;
+  const info = (t, cls) => { out.innerHTML = ''; if (t) out.append(h('p', { class: 'hint' + (cls ? ' ' + cls : ''), style: 'margin:.6rem 0 0' }, t)); };
+  const showLog = r => { logbox.style.display = r.log ? 'block' : 'none'; logbox.textContent = r.log || ''; logbox.scrollTop = logbox.scrollHeight; };
+
+  async function poll() {
+    busy = true; setBusy();
+    for (let i = 0; i < 180; i++) {
+      let r;
+      try { r = await rpc('xguard', 'update_status', {}, true); }
+      catch (e) {
+        if (e.message === 'access denied') {   // rpcd was restarted by the package: the installation is (nearly) done
+          sessionStorage.setItem('xg_updated', '1');
+          info(L('بسته نصب شد و سرویس وب دوباره راه‌اندازی شد؛ دوباره وارد شوید.', 'The package was installed and the web service restarted; sign in again.'), 't-ok');
+          busy = false; showLogin(); return;
+        }
+        await sleep(2000); continue;   // the router is busy or restarting a service
+      }
+      showLog(r);
+      if (r.state === 'ok') { info(L('به‌روزرسانی انجام شد: ', 'Updated: ') + r.msg, 't-ok'); busy = false; setBusy(); sessionStorage.setItem('xg_updated', '1'); setTimeout(() => location.reload(), 1500); return; }
+      if (r.state === 'error') { info(L('به‌روزرسانی ناموفق: ', 'Update failed: ') + r.msg, 't-bad'); busy = false; setBusy(); return; }
+      info(L('در حال به‌روزرسانی… این صفحه ممکن است برای لحظه‌ای قطع شود.', 'Updating… this page may drop for a moment.'));
+      await sleep(2000);
+    }
+    info(L('پاسخی نیامد؛ لاگ را در تب «لاگ» یا با ‎/tmp/xguard-update/log‎ ببینید.', 'No answer; check /tmp/xguard-update/log.'), 't-bad');
+    busy = false; setBusy();
+  }
+  async function start(source) {
+    if (!confirm(source === 'github'
+      ? L('آخرین نسخه از GitHub دانلود و نصب شود؟ تنظیمات شما حفظ می‌شود و xguard برای لحظه‌ای ری‌استارت می‌شود.', 'Download and install the latest release from GitHub? Your settings are kept; xguard restarts for a moment.')
+      : L('بستهٔ انتخاب‌شده نصب شود؟ تنظیمات شما حفظ می‌شود و xguard برای لحظه‌ای ری‌استارت می‌شود.', 'Install the selected package? Your settings are kept; xguard restarts for a moment.'))) return;
+    try {
+      const r = await xg('update_start', { source });
+      if (r.error) { info(r.error, 't-bad'); return; }
+    } catch (e) { info(e.message, 't-bad'); return; }
+    poll();
+  }
+  async function upload(file) {
+    if (!file) return;
+    busy = true; setBusy(); info(L('در حال بارگذاری…', 'Uploading…'));
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      if (!buf.length || buf.length > 3 * 1024 * 1024) throw new Error(L('اندازهٔ فایل درست نیست', 'The file size is not plausible for an xguard package'));
+      const CH = 24 * 1024;
+      for (let o = 0; o < buf.length; o += CH) {
+        const r = await xg('update_upload', { data: b64(buf.subarray(o, o + CH)), first: o === 0, name: file.name });
+        if (r.error) throw new Error(r.error);
+      }
+    } catch (e) { info(e.message, 't-bad'); busy = false; setBusy(); return; }
+    busy = false; start('file');
+  }
+  async function check() {
+    busy = true; setBusy(); info(L('در حال پرسیدن از GitHub…', 'Asking GitHub…')); logbox.style.display = 'none';
+    try {
+      const r = await xg('update_check');
+      out.innerHTML = '';
+      if (r.error) { info(L('بررسی ناموفق: ', 'Check failed: ') + r.error + L(' — اگر GitHub روی این شبکه بسته است، فایل بسته را خودتان بارگذاری کنید.', ' — if GitHub is blocked on this network, upload the package file yourself.'), 't-bad'); }
+      else if (r.newer) {
+        out.append(h('p', { style: 'margin:.7rem 0 .3rem;font-weight:600' }, L('نسخهٔ جدید موجود است: ', 'A new version is available: '), val(r.tag), ' ', h('span', { class: 'hint' }, '(' + L('نصب‌شده: ', 'installed: ') + 'v' + r.current + ')')));
+        if (r.notes) out.append(h('pre', { style: 'max-height:11rem;overflow:auto;white-space:pre-wrap;margin:.3rem 0' }, r.notes));
+        out.append(h('div', { class: 'row' }, btn('', 'download', L('به‌روزرسانی از GitHub', 'Update from GitHub'), () => start('github'))));
+      } else info(L('نسخهٔ شما به‌روز است ✓ ', 'You are up to date ✓ ') + '(v' + r.current + ')', 't-ok');
+    } catch (e) { info(e.message, 't-bad'); }
+    busy = false; setBusy();
+  }
+
+  const fileIn = h('input', { type: 'file', accept: '.ipk,.apk', style: 'display:none', onchange: e => { upload(e.target.files[0]); e.target.value = ''; } });
+  const bCheck = btn('', 'refresh', L('بررسی نسخهٔ جدید', 'Check for updates'), check);
+  const bFile = btn('sec', 'download', L('به‌روزرسانی از فایل…', 'Update from a file…'), () => fileIn.click());
+  function setBusy() { bCheck.disabled = bFile.disabled = busy; }
+
+  // an update that was started earlier (or finished while the session was gone) shows up here
+  (async () => {
+    try {
+      const r = await rpc('xguard', 'update_status', {}, true);
+      if (r.state === 'running') { showLog(r); poll(); }
+      else if ((r.state === 'ok' || r.state === 'error') && r.now - r.time < 900) {
+        showLog(r);
+        info((r.state === 'ok' ? L('آخرین به‌روزرسانی: ', 'Last update: ') : L('آخرین به‌روزرسانی ناموفق بود: ', 'The last update failed: ')) + r.msg, r.state === 'ok' ? 't-ok' : 't-bad');
+      }
+    } catch (e) { }
+  })();
+
+  const pkgPat = st.pkg_format === 'apk' ? 'xguard-*.apk' : 'xguard_*.ipk';
+  return h('div', { class: 'card' }, h('h2', { class: 'ct' }, ic('download'), L('نسخه و به‌روزرسانی', 'Version & update')),
+    h('div', { class: 'kv' }, h('span', { class: 'k' }, L('نسخهٔ نصب‌شده', 'Installed version')), h('span', { class: 'v' }, val(st.version || '—'))),
+    h('div', { class: 'row', style: 'margin-top:.7rem' }, bCheck, bFile, fileIn),
+    h('p', { class: 'hint', style: 'margin:.3rem 0 0' }, L(
+      ['از GitHub: آخرین Release بررسی و (با SHA256SUMS) تأیید می‌شود. از فایل: بستهٔ ', h('bdi', { class: 'mono' }, pkgPat), ' را از صفحهٔ Release روی کامپیوتر دانلود کنید و اینجا انتخاب کنید (وقتی GitHub روی روتر بسته است).'],
+      ['From GitHub: the latest release is checked and verified (SHA256SUMS). From a file: the package ', h('bdi', { class: 'mono' }, pkgPat), ', downloaded from the Release page on your computer (when GitHub is blocked on the router).'])),
+    out, logbox);
 }
 
 // where the xray binary lives

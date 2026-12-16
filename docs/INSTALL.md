@@ -136,7 +136,8 @@ The release contains `xray-<arch>.gz` files for the common CPUs.
 
 ## 6. Updating
 
-- **xguard:** run the new `install.sh` again (or `opkg install` / `apk add --allow-untrusted` the new package). `/etc/config/xguard` is kept.
+- **xguard, from the web UI** (3.0.2 and later): *Settings → Version & update*. *Check for updates* asks GitHub for the latest release; *Update from GitHub* downloads it, verifies it against `SHA256SUMS` and installs it. When GitHub is blocked on the router, download `xguard_*.ipk` (OpenWrt 22.03–24.10) or `xguard-*.apk` (25.12+) on a PC and use *Update from a file*. Your settings are kept; you sign in again afterwards. The installed version is also shown in the page header (`cat /etc/xguard.version` on the router). The repository can be changed with `option update_repo 'owner/name'`.
+- **xguard, from the shell:** run the new `install.sh` again (or `opkg install` / `apk add --allow-untrusted` the new package). `/etc/config/xguard` is kept.
 - **xray-core:** `xguardctl update-xray` (or the button in *Status*), or push a new one.
 - **OpenWrt sysupgrade:** packages you added are not kept by a sysupgrade. Afterwards install xguard again (your settings come back if you kept `/etc/config/xguard`).
 
