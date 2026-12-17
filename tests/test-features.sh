@@ -157,6 +157,15 @@ uci -c $SIM/conf add_list xguard.main.wan_if=eth9; uci -c $SIM/conf commit xguar
 eq "configured wan_if wins"                "eth9" "$($G wanifs)"
 has "kill-switch uses it"                  'elements = { "eth9" }' "$($G nft | grep -A3 'set wan_ifs')"
 
+echo "== router_mode vpn: the direct DNS of the exempted domains is not tunnelled"
+hasnt "no router chains by default"        'chain router_tcp' "$($G nft)"
+uci -c $SIM/conf set xguard.main.router_mode=vpn; uci -c $SIM/conf set xguard.main.dns_bypass=9.9.9.9; uci -c $SIM/conf commit xguard
+RN=$($G nft)
+has   "router TCP skips the bypass DNS server"   'ip daddr 9.9.9.9 tcp dport 53 return' "$RN"
+has   "router UDP skips the bypass DNS server"   'ip daddr 9.9.9.9 udp dport 53 return' "$RN"
+eq    "both router chains carry the rule" "2" "$(echo "$RN" | grep -c 'ip daddr 9.9.9.9 udp dport 53 return')"
+uci -c $SIM/conf delete xguard.main.dns_bypass; uci -c $SIM/conf set xguard.main.router_mode=direct; uci -c $SIM/conf commit xguard
+
 echo "== memory sizing"
 mi() { echo "MemTotal: $1 kB" > $SIM/meminfo; XGUARD_MEMINFO=$SIM/meminfo $G memlimits; }
 eq "128 MB router"   "28 46"   "$(mi 124000)"

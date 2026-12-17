@@ -978,8 +978,21 @@ function gen_nft(cfg, seeds) {
 			else
 				warn(sprintf('xguard: router_mode vpn: ssh node "%s" has a host name; the SSH connection itself would go through xray. Use its IP address.\n', nd.host || '?'));
 		}
+		// The direct DNS server of the exempted domains (dns_bypass, else the WAN's own): dnsmasq asks it for those names
+		// (server=/domain/<ip>), and that must really go out directly. Through the tunnel it would not work at all with
+		// an SSH node (no UDP) and would resolve to the VPN exit's view of the name with any other node.
+		let dns_ips = [];
+		if (length(bypass_split(cfg.bypass).domains)) {
+			let d = trim(mget(m, 'dns_bypass', ''));
+			if (d == '')
+				d = local_dns(m);
+			let r = match(d, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/);
+			if (r)
+				push(dns_ips, r[0]);
+		}
 		rskip = '\t\tmeta mark & 0x000000ff == 0x000000ff return\n\t\toifname "lo" return\n\t\tfib daddr type local return\n'
 			+ '\t\tip daddr @bypass4 return\n\t\tip daddr @bypass_dyn return\n'
+			+ (length(dns_ips) ? '\t\tip daddr ' + dns_ips[0] + ' udp dport 53 return\n\t\tip daddr ' + dns_ips[0] + ' tcp dport 53 return\n' : '')
 			+ (length(ssh_ips) ? '\t\tip daddr { ' + join(', ', ssh_ips) + ' } return\n' : '');
 		o += '\tchain router_tcp {\n\t\ttype nat hook output priority -100; policy accept;\n' + rskip
 			+ sprintf('\t\tmeta l4proto tcp redirect to :%d\n\t}\n', rp);

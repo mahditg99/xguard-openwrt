@@ -1,5 +1,13 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.0.4 — exempted domains with router_mode vpn / دامنه‌های مستثنا با router_mode vpn
+
+**EN**
+- **Fix:** with `router_mode vpn` the exempted ("whitelist") domains did not open at all on an SSH node. dnsmasq asks the direct DNS server (`dns_bypass`, else the WAN's own resolver) for those names, but the router's own UDP, including that query, was sent into the tunnel, and an SSH tunnel has no UDP: the names never resolved (`Operation not permitted` / timeouts). With other node types the query went through the tunnel instead of out directly, so the answer was the VPN exit's view. The router's own TCP/UDP port 53 to that DNS server is now skipped by the router rules. Test added.
+
+**FA**
+- **رفع اشکال:** با `router_mode vpn` دامنه‌های مستثنا («لیست سفید») روی نود SSH اصلاً باز نمی‌شدند. dnsmasq نام این دامنه‌ها را از DNS مستقیم (`dns_bypass`، وگرنه DNS خود WAN) می‌پرسد، ولی ترافیک UDP خود روتر، از جمله همین پرسش، وارد تونل می‌شد و تونل SSH اصلاً UDP ندارد: نام‌ها هرگز resolve نمی‌شدند (`Operation not permitted` یا timeout). با نودهای دیگر پرسش به‌جای مستقیم از تونل می‌گذشت و جواب همان دید خروجی VPN بود. حالا پورت 53 (TCP و UDP) روتر به آن DNS در قانون‌های روتر رد می‌شود. آزمون اضافه شد.
+
 ## 3.0.3 — SSH key in the web UI / کلید SSH در صفحهٔ وب
 
 **EN**
