@@ -28,9 +28,11 @@ ssh root@<router> 'sysupgrade -b /tmp/backup.tar.gz && cat /tmp/backup.tar.gz' >
 On the router (SSH in as root), with internet access:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
+wget -O /tmp/install.sh https://raw.githubusercontent.com/mahditg99/xguard-openwrt/main/tools/install.sh
 sh /tmp/install.sh
 ```
+(`raw.githubusercontent.com` is used on purpose: `github.com/.../releases/download/...` answers with very long headers that OpenWrt's `wget`/`uclient-fetch` cannot read, so a download from there stalls on many routers. The installer fetches the package through GitHub's API for the same reason.)
+
 **GitHub blocked on the router** (common in Iran): on a PC download from the [latest release](../../../releases/latest) `install.sh`, the package for your OpenWrt (`xguard_*.ipk` for 22.03–24.10, `xguard-*.apk` for 25.12+, about 130 KB) and **xray for your CPU** — `xray-<arch>.gz` plus its `.sha256` (10–13 MB; `grep DISTRIB_ARCH /etc/openwrt_release` on the router tells which one: `aarch64_…` → `arm64-v8a`, `mipsel_…` → `mips32le`, `mips_…` → `mips32`, `arm_cortex-a…` → `arm32-v7a`, `x86_64` → `64`; full table in the release notes). Copy all of them into one directory on the router and run the installer there:
 ```sh
 scp -O install.sh xguard_*.ipk xray-mips32le.gz xray-mips32le.gz.sha256 root@<router>:/tmp/xg/

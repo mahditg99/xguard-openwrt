@@ -31,6 +31,37 @@ SWAP=1
 BASE=
 PKGFILE=
 
+# GitHub's download address (github.com/.../releases/download/...) answers with a redirect whose headers are several KB
+# long, and OpenWrt's uclient-fetch (also `wget` there) stalls on HTTPS answers with headers of about 5 KB and more.
+# So the package is taken through GitHub's API (short answers); the plain address stays as the fallback.
+# (The same functions live in the package as /usr/lib/xguard/ghlib.sh.)
+gh_dl() {
+	local url="$1" out="$2" hdr="$3"
+	rm -f "$out"
+	if command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -q -T 60 -U xguard-install ${hdr:+--header="$hdr"} -O "$out" "$url" 2>/dev/null
+		[ -s "$out" ] && return 0
+		rm -f "$out"
+	fi
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL -m 60 -A xguard-install ${hdr:+-H "$hdr"} -o "$out" "$url" 2>/dev/null
+		[ -s "$out" ] && return 0
+		rm -f "$out"
+	fi
+	if wget --version 2>&1 | grep -q 'GNU Wget'; then
+		wget -q -T 60 -U xguard-install ${hdr:+--header="$hdr"} -O "$out" "$url" 2>/dev/null
+		[ -s "$out" ] && return 0
+		rm -f "$out"
+	fi
+	return 1
+}
+gh_asset_url() {
+	tr '{},' '\n\n\n' < "$1" | awk -v want="$2" '
+		/"url": *"https:\/\/api\.github\.com\/repos\/[^"]*\/releases\/assets\/[0-9]+"/ { if (match($0, /https:[^"]*/)) u = substr($0, RSTART, RLENGTH) }
+		/"name": *"[^"]*"/ { if (match($0, /"name": *"[^"]*"/)) { s = substr($0, RSTART, RLENGTH); sub(/^"name": *"/, "", s); sub(/"$/, "", s)
+			if (s == want && u != "") { print u; exit } } }'
+}
+
 say() { echo "xguard-install: $*"; }
 die() { echo "xguard-install: ERROR: $*" >&2; exit 1; }
 
@@ -89,13 +120,35 @@ if [ -z "$PKGFILE" ] && [ -n "$HERE" ]; then
 	PKGFILE=$(ls "$HERE"/xguard[-_]*."$EXT" 2>/dev/null | tail -n1)
 fi
 if [ -z "$PKGFILE" ]; then
-	case "$REPO" in @*) die "no package file given and this script does not know its release: sh install.sh ./xguard_*.$EXT";; esac
-	[ -n "$BASE" ] || BASE="https://github.com/$REPO/releases/download/$TAG"
+	case "$REPO" in
+	@*)
+		# the script came straight from the repository (raw.githubusercontent.com/<repo>/main/tools/install.sh), not from a
+		# release: use the project's repository and its latest release
+		REPO=mahditg99/xguard-openwrt
+		gh_dl "https://api.github.com/repos/$REPO/releases/latest" /tmp/xguard-release.json || die "cannot ask GitHub for the latest release: download the package on a computer and run: sh install.sh ./xguard_*.$EXT"
+		TAG=$(sed -n 's/^[ 	]*"tag_name": *"\([^"]*\)".*/\1/p' /tmp/xguard-release.json | head -n1)
+		rm -f /tmp/xguard-release.json
+		[ -n "$TAG" ] || die "no release found in $REPO"
+		say "latest release: $TAG"
+		;;
+	esac
 	V="${TAG#v}"
 	if [ $PM = apk ]; then N="xguard-$(echo "$V" | sed 's/-rc/_rc/')-r1.apk"; else N="xguard_$(echo "$V" | sed 's/-rc/~rc/')-1_all.ipk"; fi
 	PKGFILE=/tmp/$N
-	say "downloading $BASE/$N"
-	uclient-fetch -q -O "$PKGFILE" "$BASE/$N" || wget -q -O "$PKGFILE" "$BASE/$N" || die "download failed: $BASE/$N"
+	if [ -z "$BASE" ]; then
+		# through the API first
+		say "downloading $N from GitHub ($REPO $TAG)"
+		if gh_dl "https://api.github.com/repos/$REPO/releases/tags/$TAG" /tmp/xguard-release.json; then
+			AU=$(gh_asset_url /tmp/xguard-release.json "$N")
+			rm -f /tmp/xguard-release.json
+			[ -n "$AU" ] && gh_dl "$AU" "$PKGFILE" "Accept: application/octet-stream" || rm -f "$PKGFILE"
+		fi
+		BASE="https://github.com/$REPO/releases/download/$TAG"
+	fi
+	if [ ! -s "$PKGFILE" ]; then
+		say "downloading $BASE/$N"
+		gh_dl "$BASE/$N" "$PKGFILE" || die "download failed: $BASE/$N (download the package on a computer and run: sh install.sh ./$N)"
+	fi
 fi
 [ -s "$PKGFILE" ] || die "package file $PKGFILE not found"
 

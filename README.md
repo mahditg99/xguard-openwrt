@@ -32,7 +32,7 @@ It is a **package** for an existing OpenWrt installation (22.03 or newer, any mo
 On the router (OpenWrt 22.03+, online), as root:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
+wget -O /tmp/install.sh https://raw.githubusercontent.com/mahditg99/xguard-openwrt/main/tools/install.sh
 sh /tmp/install.sh                    # options: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
 If GitHub is blocked on your router's network, download `install.sh`, the package for your OpenWrt (~130 KB, the same for every CPU) and `xray-<arch>.gz` + `.sha256` for your CPU (`xray-arm64-v8a` for the AX3000T, `xray-mips32le` for MT7621 routers like the 4A Gigabit; 10–13 MB) from the [latest release](../../releases/latest) on a PC, copy them into one directory on the router (`scp -O`) and run `sh install.sh` there. On a small-flash router add `--keep-dnsmasq`.

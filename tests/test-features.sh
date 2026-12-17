@@ -166,6 +166,46 @@ has   "router UDP skips the bypass DNS server"   'ip daddr 9.9.9.9 udp dport 53 
 eq    "both router chains carry the rule" "2" "$(echo "$RN" | grep -c 'ip daddr 9.9.9.9 udp dport 53 return')"
 uci -c $SIM/conf delete xguard.main.dns_bypass; uci -c $SIM/conf set xguard.main.router_mode=direct; uci -c $SIM/conf commit xguard
 
+echo "== GitHub release helpers (ghlib.sh): asset address from the release JSON"
+cat > $SIM/rel.json <<'EOF'
+{
+  "url": "https://api.github.com/repos/o/r/releases/111",
+  "assets_url": "https://api.github.com/repos/o/r/releases/111/assets",
+  "tag_name": "v9.9.9",
+  "name": "xguard v9.9.9",
+  "author": { "login": "x", "url": "https://api.github.com/users/x" },
+  "assets": [
+    {
+      "url": "https://api.github.com/repos/o/r/releases/assets/501",
+      "id": 501,
+      "name": "SHA256SUMS",
+      "uploader": { "login": "bot", "url": "https://api.github.com/users/bot" },
+      "browser_download_url": "https://github.com/o/r/releases/download/v9.9.9/SHA256SUMS"
+    },
+    {
+      "url": "https://api.github.com/repos/o/r/releases/assets/502",
+      "id": 502,
+      "name": "xguard_9.9.9-1_all.ipk",
+      "browser_download_url": "https://github.com/o/r/releases/download/v9.9.9/xguard_9.9.9-1_all.ipk"
+    },
+    {
+      "url": "https://api.github.com/repos/o/r/releases/assets/503",
+      "id": 503,
+      "name": "Xray-linux-arm64-v8a.zip.dgst"
+    }
+  ]
+}
+EOF
+. $SIM/lib/ghlib.sh
+eq "ipk asset"                "https://api.github.com/repos/o/r/releases/assets/502" "$(gh_asset_url $SIM/rel.json xguard_9.9.9-1_all.ipk)"
+eq "first asset (not the release url)" "https://api.github.com/repos/o/r/releases/assets/501" "$(gh_asset_url $SIM/rel.json SHA256SUMS)"
+eq "dgst asset"               "https://api.github.com/repos/o/r/releases/assets/503" "$(gh_asset_url $SIM/rel.json Xray-linux-arm64-v8a.zip.dgst)"
+eq "a name that is not there" "" "$(gh_asset_url $SIM/rel.json nothing.ipk)"
+eq "a prefix of a name is not a match" "" "$(gh_asset_url $SIM/rel.json xguard_9.9.9-1_all)"
+tr -d '\n' < $SIM/rel.json | sed 's/  */ /g' > $SIM/rel1.json
+eq "the API sends one line: ipk asset" "https://api.github.com/repos/o/r/releases/assets/502" "$(gh_asset_url $SIM/rel1.json xguard_9.9.9-1_all.ipk)"
+eq "the API sends one line: first asset" "https://api.github.com/repos/o/r/releases/assets/501" "$(gh_asset_url $SIM/rel1.json SHA256SUMS)"
+
 echo "== memory sizing"
 mi() { echo "MemTotal: $1 kB" > $SIM/meminfo; XGUARD_MEMINFO=$SIM/meminfo $G memlimits; }
 eq "128 MB router"   "28 46"   "$(mi 124000)"

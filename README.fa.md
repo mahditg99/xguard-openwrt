@@ -32,7 +32,7 @@ xguard یک **بسته** برای OpenWrt نصب‌شده است (۲۲.۰۳ به
 روی روتر (OpenWrt 22.03 به بعد، متصل به اینترنت) با کاربر root:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
+wget -O /tmp/install.sh https://raw.githubusercontent.com/mahditg99/xguard-openwrt/main/tools/install.sh
 sh /tmp/install.sh                    # گزینه‌ها: --storage ram|flash|system  --no-xray  --keep-dnsmasq
 ```
 اگر GitHub روی شبکهٔ روتر بسته است، روی PC از [آخرین Release](../../releases/latest) فایل `install.sh`، بستهٔ نسخهٔ OpenWrt خودتان (حدود ۱۳۰ کیلوبایت، برای همهٔ CPUها یکی) و `xray-<arch>.gz` با `.sha256` مخصوص CPU را بگیرید (`xray-arm64-v8a` برای AX3000T، `xray-mips32le` برای روترهای MT7621 مثل 4A Gigabit؛ ۱۰ تا ۱۳ مگابایت)، همه را در یک پوشه روی روتر کپی کنید (`scp -O`) و همان‌جا `sh install.sh` را اجرا کنید. روی روتر با فلش کم `--keep-dnsmasq` را اضافه کنید.

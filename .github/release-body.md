@@ -3,6 +3,7 @@
 > Verified on a real **Xiaomi AX3000T** (OpenWrt 24.10, aarch64) and in OpenWrt 22.03 / 23.05 / 24.10 / 25.12 rootfs images (packages install with their dependencies; all test suites pass). Keep a backup of your settings. / روی **Xiaomi AX3000T** واقعی (OpenWrt 24.10) و در ایمیج‌های OpenWrt 22.03 / 23.05 / 24.10 / 25.12 آزموده شده. از تنظیمات پشتیبان بگیرید.
 
 ### What's new in 3.0 / تغییرات این نسخه
+- **3.0.5: downloads from GitHub work on every router** (*Update from GitHub*, `install.sh`, xray-core `github` source): OpenWrt's `uclient-fetch` stalls on github.com's long redirect headers, so they now go through GitHub's API. `install.sh` can be run from `raw.githubusercontent.com`. / **دانلود از GitHub روی همهٔ روترها کار می‌کند** (به‌روزرسانی از GitHub، `install.sh` و منبع `github` برای xray-core): `uclient-fetch` در OpenWrt روی هدرهای طولانی ریدایرکت github.com گیر می‌کرد؛ حالا از API خود GitHub می‌گیرند.
 - **3.0.4: exempted domains work again with `router_mode vpn` (SSH nodes)** / **دامنه‌های مستثنا با `router_mode vpn` (نود SSH) دوباره کار می‌کنند.**
 - **3.0.3: SSH key in the web UI** (*Nodes → SSH key*: create, add, show the public key). / **کلید SSH در صفحهٔ وب** (*نودها ← کلید SSH*).
 - **3.0.2: version and self-update in the web UI** (*Settings → Version & update*: check GitHub for a new release, update from GitHub or from an uploaded `.ipk`/`.apk`). / **نمایش نسخه و به‌روزرسانی از صفحهٔ وب** (*تنظیمات ← نسخه و به‌روزرسانی*: بررسی نسخهٔ جدید در GitHub، به‌روزرسانی از GitHub یا از فایل `.ipk`/`.apk`).

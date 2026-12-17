@@ -26,6 +26,7 @@
 OUT="$1"
 [ -n "$OUT" ] || exit 2
 LIB=${XGUARD_LIB:-/usr/lib/xguard}
+. "$LIB/ghlib.sh"
 ETC=${XGUARD_ETC:-/etc/xguard}
 RUN=${XGUARD_RUN:-/tmp/xguard}
 PART="$OUT.part"
@@ -135,7 +136,7 @@ verify() {
 
 # official release zip from GitHub; $1 = version tag or empty (latest)
 from_github() {
-	local ver="$1" arch base want got member h
+	local ver="$1" arch base want='' got member h
 	arch=$(ucode "$LIB/gen.uc" arch)
 	[ -n "$arch" ] || { say "unknown CPU architecture, cannot pick an Xray-core build"; return 1; }
 	command -v unzip >/dev/null 2>&1 || { say "the github source needs the unzip package (opkg install unzip / apk add unzip)"; return 1; }
@@ -145,13 +146,25 @@ from_github() {
 		base=https://github.com/XTLS/Xray-core/releases/download/$ver
 	fi
 	# GitHub redirects the download to its asset hosts: they must resolve as well
-	bootstrap_host github.com || return 1
-	for h in objects.githubusercontent.com release-assets.githubusercontent.com; do bootstrap_host $h; done
-	want=$(uclient-fetch -q -T 15 -O - "$base/Xray-linux-$arch.zip.dgst" 2>/dev/null | tr -d '\r' \
-		| sed -n 's/^SHA2-256= *\([0-9a-f]\{64\}\).*/\1/p' | head -n1)
-	[ -n "$want" ] || { say "no checksum at $base/Xray-linux-$arch.zip.dgst"; return 1; }
-	rm -f "$ZIP"
-	uclient-fetch -q -T 60 -O "$ZIP" "$base/Xray-linux-$arch.zip" 2>/dev/null || { say "download failed: $base/Xray-linux-$arch.zip"; rm -f "$ZIP"; return 1; }
+	for h in api.github.com github.com objects.githubusercontent.com release-assets.githubusercontent.com; do bootstrap_host $h; done
+	# 1. through the API (short answers; see ghlib.sh for why), 2. the plain github.com address
+	rm -f "$ZIP" "$RUN/gh-dgst"
+	local rel=$RUN/gh-release.json du zu
+	if gh_release XTLS/Xray-core "$ver" "$rel"; then
+		du=$(gh_asset_url "$rel" "Xray-linux-$arch.zip.dgst"); zu=$(gh_asset_url "$rel" "Xray-linux-$arch.zip")
+		if [ -n "$du" ] && [ -n "$zu" ] && gh_dl "$du" "$RUN/gh-dgst" "Accept: application/octet-stream"; then
+			want=$(tr -d '\r' < "$RUN/gh-dgst" | sed -n 's/^SHA2-256= *\([0-9a-f]\{64\}\).*/\1/p' | head -n1)
+			[ -n "$want" ] && gh_dl "$zu" "$ZIP" "Accept: application/octet-stream" || rm -f "$ZIP"
+		fi
+	fi
+	rm -f "$rel" "$RUN/gh-dgst"
+	if [ ! -s "$ZIP" ]; then
+		say "GitHub API download did not work, trying $base"
+		gh_dl "$base/Xray-linux-$arch.zip.dgst" "$RUN/gh-dgst" && want=$(tr -d '\r' < "$RUN/gh-dgst" | sed -n 's/^SHA2-256= *\([0-9a-f]\{64\}\).*/\1/p' | head -n1)
+		rm -f "$RUN/gh-dgst"
+		[ -n "$want" ] || { say "no checksum at $base/Xray-linux-$arch.zip.dgst"; return 1; }
+		gh_dl "$base/Xray-linux-$arch.zip" "$ZIP" || { say "download failed: $base/Xray-linux-$arch.zip"; rm -f "$ZIP"; return 1; }
+	fi
 	got=$(sha256sum "$ZIP" | cut -d' ' -f1)
 	[ "$got" = "$want" ] || { say "zip checksum mismatch (got $got)"; rm -f "$ZIP"; return 1; }
 	# OpenWrt's 32-bit MIPS userland is soft-float

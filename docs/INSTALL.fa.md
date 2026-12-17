@@ -28,9 +28,11 @@ ssh root@<router> 'sysupgrade -b /tmp/backup.tar.gz && cat /tmp/backup.tar.gz' >
 روی روتر (با SSH و کاربر root)، با دسترسی به اینترنت:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/mahditg99/xguard-openwrt/releases/latest/download/install.sh
+wget -O /tmp/install.sh https://raw.githubusercontent.com/mahditg99/xguard-openwrt/main/tools/install.sh
 sh /tmp/install.sh
 ```
+(عمداً از `raw.githubusercontent.com` استفاده شده: `github.com/.../releases/download/...` پاسخی با هدرهای بسیار طولانی می‌دهد که `wget`/`uclient-fetch` در OpenWrt نمی‌تواند بخواند و روی بسیاری از روترها دانلود از آن‌جا گیر می‌کند. نصب‌کننده هم به همین دلیل بسته را از API خود GitHub می‌گیرد.)
+
 **اگر GitHub روی روتر بسته است** (در ایران رایج است): روی PC از [آخرین Release](../../../releases/latest) این فایل‌ها را بگیرید: `install.sh`، بستهٔ نسخهٔ OpenWrt خودتان (`xguard_*.ipk` برای 22.03 تا 24.10 یا `xguard-*.apk` برای 25.12 به بعد، حدود ۱۳۰ کیلوبایت) و **xray مخصوص CPU روترتان** — `xray-<arch>.gz` با فایل `.sha256` کنارش (۱۰ تا ۱۳ مگابایت؛ دستور `grep DISTRIB_ARCH /etc/openwrt_release` روی روتر می‌گوید کدام: `aarch64_…` ← `arm64-v8a`، `mipsel_…` ← `mips32le`، `mips_…` ← `mips32`، `arm_cortex-a…` ← `arm32-v7a`، `x86_64` ← `64`؛ جدول کامل در یادداشت Release). همه را در یک پوشه روی روتر کپی کنید و همان‌جا نصب‌کننده را اجرا کنید:
 ```sh
 scp -O install.sh xguard_*.ipk xray-mips32le.gz xray-mips32le.gz.sha256 root@<router>:/tmp/xg/

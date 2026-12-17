@@ -13,6 +13,7 @@ RUN=/tmp/xguard-update
 LIB=${XGUARD_LIB:-/usr/lib/xguard}
 mkdir -p "$RUN"
 
+. "$LIB/ghlib.sh"
 REPO=$(uci -q get xguard.main.update_repo)
 REPO=${REPO:-mahditg99/xguard-openwrt}
 
@@ -25,20 +26,15 @@ fail() { log "ERROR: $*"; state error "$*"; rm -f "$RUN/pid"; exit 1; }
 cmp() { ucode "$LIB/update.uc" cmp "$1" "$2"; }
 
 # download <api-url> <browser-url> <file>: the API address first (GitHub's own download address answers with a redirect
-# whose headers are so long that OpenWrt's uclient-fetch stalls on it), the browser address as a fallback
+# whose headers are so long that OpenWrt's uclient-fetch stalls on it, see ghlib.sh), the browser address as a fallback
 download() {
 	local api="$1" url="$2" out="$3"
-	rm -f "$out"
-	if [ -n "$api" ]; then
-		uclient-fetch -q -T 60 -U xguard-update --header='Accept: application/octet-stream' -O "$out" "$api" 2>>"$RUN/log" && [ -s "$out" ] && return 0
-		rm -f "$out"
-	fi
-	[ -n "$url" ] || return 1
-	uclient-fetch -q -T 60 -U xguard-update -O "$out" "$url" 2>>"$RUN/log" && [ -s "$out" ]
+	[ -n "$api" ] && gh_dl "$api" "$out" "Accept: application/octet-stream" && return 0
+	[ -n "$url" ] && gh_dl "$url" "$out"
 }
 
 fetch_release() {
-	uclient-fetch -q -T 20 -U xguard-update -O "$RUN/release.json" "https://api.github.com/repos/$REPO/releases/latest" 2>"$RUN/err"
+	gh_release "$REPO" latest "$RUN/release.json" 2>/dev/null
 }
 
 # version of an xguard package file ($1), empty when it is not one
@@ -79,7 +75,7 @@ install_pkg() {
 case "$1" in
 check)
 	if ! fetch_release; then
-		echo "{\"error\":\"cannot reach GitHub: $(tr -d '"\\\r\n' < "$RUN/err" 2>/dev/null | cut -c1-120)\"}"
+		echo '{"error":"cannot reach GitHub (api.github.com)"}'
 		exit 0
 	fi
 	ucode "$LIB/update.uc" check "$CUR" "$PM" "$REPO" < "$RUN/release.json"
@@ -93,7 +89,7 @@ run)
 	case "$2" in
 	github)
 		log "asking GitHub for the latest release of $REPO"
-		fetch_release || fail "cannot reach GitHub: $(cat "$RUN/err" 2>/dev/null | head -n1)"
+		fetch_release || fail "cannot reach GitHub (api.github.com)"
 		ASSET=; URL=; API=; SUMS=; SUMS_API=; NEWER=0; ERROR=
 		while IFS== read -r k v; do
 			case "$k" in ASSET) ASSET=$v;; URL) URL=$v;; API) API=$v;; SUMS) SUMS=$v;; SUMS_API) SUMS_API=$v;; NEWER) NEWER=$v;; ERROR) ERROR=$v;; LATEST) LATEST=$v;; esac

@@ -13,7 +13,7 @@ jobs:
 
       - name: Shell syntax (POSIX sh for the router, bash for tools)
         run: |
-          for f in files/usr/sbin/xguardd files/usr/sbin/xguardctl files/usr/sbin/xguardacct files/usr/libexec/xguard/fetch files/usr/libexec/xguard/update\
+          for f in files/usr/sbin/xguardd files/usr/sbin/xguardctl files/usr/sbin/xguardacct files/usr/libexec/xguard/fetch files/usr/libexec/xguard/update files/usr/lib/xguard/ghlib.sh\
                    files/etc/init.d/xguard files/etc/uci-defaults/90-xguard tests/*.sh tools/install.sh tools/mirror/*.sh; do
             echo "sh -n $f"; sh -n "$f"
           done
