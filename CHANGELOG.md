@@ -1,5 +1,15 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.0.5 — "Update from GitHub" downloads through the API / دانلود به‌روزرسانی از GitHub از راه API
+
+**EN**
+- **Fix:** *Update from GitHub* failed with `download failed` on routers where `github.com` "does not open". It was not a block: OpenWrt's `uclient-fetch` stalls on HTTPS responses with long headers (about 5 KB and more; reproduced against a neutral server, with and without the tunnel), and GitHub's `github.com` redirects carry such headers. The update now downloads the package and `SHA256SUMS` from GitHub's API (`api.github.com/.../releases/assets/<id>` with `Accept: application/octet-stream`), whose answers are short; the old address stays as a fallback. The checksum check is unchanged.
+- The `github` source for xray-core in `fetch` still uses `github.com/XTLS/...` and has the same weakness.
+
+**FA**
+- **رفع اشکال:** *به‌روزرسانی از GitHub* روی روترهایی که «github.com باز نمی‌شود» با `download failed` شکست می‌خورد. مسدودی نبود: `uclient-fetch` در OpenWrt روی پاسخ‌های HTTPS با هدر طولانی (حدود ۵ کیلوبایت به بالا) گیر می‌کند (روی یک سرور بی‌طرف هم، با تونل و بی تونل، بازتولید شد) و ریدایرکت‌های `github.com` چنین هدری دارند. حالا بسته و `SHA256SUMS` از API خود GitHub (`api.github.com/.../releases/assets/<id>` با `Accept: application/octet-stream`) دانلود می‌شود که پاسخ‌هایش کوتاه است؛ آدرس قبلی به‌عنوان جایگزین می‌ماند. بررسی چک‌سام تغییری نکرده است.
+- منبع `github` برای xray-core در `fetch` هنوز از `github.com/XTLS/...` می‌گیرد و همین ضعف را دارد.
+
 ## 3.0.4 — exempted domains with router_mode vpn / دامنه‌های مستثنا با router_mode vpn
 
 **EN**

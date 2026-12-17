@@ -50,15 +50,24 @@ function release(cur, pm, repo) {
 		notes: notes, published: j.published_at || '' };
 	let base = 'https://github.com/' + repo + '/releases/download/';
 	let want = (pm == 'apk') ? /^xguard-[0-9][^\/]*\.apk$/ : /^xguard_[0-9][^\/]*\.ipk$/;
+	// The API address of an asset (with "Accept: application/octet-stream") is what the router downloads: the
+	// github.com download address answers with a redirect whose headers (several KB) stall OpenWrt's uclient-fetch.
+	let api = 'https://api.github.com/repos/' + repo + '/releases/assets/';
 	for (let a in (j.assets || [])) {
 		let url = '' + (a.browser_download_url || '');
 		if (index(url, base) != 0 || !match(url, /^[A-Za-z0-9._~:\/%+-]+$/))
 			continue;
+		let au = '' + (a.url || '');
+		if (index(au, api) != 0 || !match(au, /^[A-Za-z0-9._~:\/%+-]+$/))
+			au = '';
 		if (match('' + a.name, want)) {
 			res.asset = a.name;
 			res.url = url;
-		} else if (a.name == 'SHA256SUMS')
+			res.api = au;
+		} else if (a.name == 'SHA256SUMS') {
 			res.sums = url;
+			res.sums_api = au;
+		}
 	}
 	if (!res.url)
 		res.error = 'this release has no package for ' + pm;
@@ -75,7 +84,8 @@ if (c == 'cmp') {
 	else if (r.error)
 		print('ERROR=', replace(r.error, /[^A-Za-z0-9 .,:_-]/g, ''), '\n');
 	else
-		print('TAG=', r.tag, '\nLATEST=', r.latest, '\nNEWER=', r.newer ? 1 : 0, '\nASSET=', r.asset, '\nURL=', r.url, '\nSUMS=', r.sums || '', '\n');
+		print('TAG=', r.tag, '\nLATEST=', r.latest, '\nNEWER=', r.newer ? 1 : 0, '\nASSET=', r.asset, '\nURL=', r.url, '\nAPI=', r.api || '',
+			'\nSUMS=', r.sums || '', '\nSUMS_API=', r.sums_api || '', '\n');
 } else {
 	warn('usage: update.uc cmp <a> <b> | check|shell <current> <opkg|apk> <repo>\n');
 	exit(2);
