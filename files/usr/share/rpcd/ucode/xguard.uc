@@ -12,6 +12,7 @@ import { report } from '/usr/lib/xguard/acctlib.uc';
 const RUN = '/tmp/xguard';
 const UPD = '/tmp/xguard-update';
 const UPDATE = '/usr/libexec/xguard/update';
+const KEY = '/etc/xguard/id_ed25519';
 
 function cur() {
 	return xg_cursor();
@@ -374,6 +375,19 @@ function save_config(req) {
 	return { ok: true };
 }
 
+// the SSH key xguard uses for SSH nodes and ssh:// sources: only the public half ever leaves the router
+function key_info() {
+	if (!stat(KEY))
+		return { exists: false, path: KEY };
+	let pub = sh_out("ssh-keygen -y -f '" + KEY + "' </dev/null");
+	if (!match(pub, /^ssh-|^ecdsa-|^sk-/))
+		return { exists: true, path: KEY, error: 'the key cannot be read (passphrase-protected or damaged)' };
+	writefile(KEY + '.pub', pub + '\n');
+	let fp = sh_out("ssh-keygen -l -f '" + KEY + ".pub'");     // "256 SHA256:... comment (ED25519)"
+	let f = match(fp, /^([0-9]+) ([^ ]+) .*\(([A-Za-z0-9-]+)\)$/);
+	return { exists: true, path: KEY, public: pub, bits: f ? int(f[1]) : 0, fingerprint: f ? f[2] : '', type: f ? f[3] : '' };
+}
+
 function sh_read(path, lines) {
 	let t = readfile(path) || '';
 	let a = split(t, '\n');
@@ -523,6 +537,55 @@ const methods = {
 			fh.write(bin);
 			fh.close();
 			return { ok: true, size: sz + length(bin) };
+		}
+	},
+	ssh_key: {
+		call: function() {
+			return key_info();
+		}
+	},
+	// create a new key pair (an existing one is replaced only with force)
+	ssh_key_generate: {
+		args: { force: false },
+		call: function(req) {
+			if (system('command -v ssh-keygen >/dev/null 2>&1') != 0)
+				return { error: 'ssh-keygen is not installed (opkg install openssh-keygen / apk add openssh-keygen)' };
+			if (stat(KEY) && !req.args.force)
+				return { error: 'a key exists already' };
+			mkdir('/etc/xguard');
+			system('chmod 700 /etc/xguard; rm -f ' + KEY + ' ' + KEY + ".pub; ssh-keygen -q -t ed25519 -N '' -C xguard-router -f " + KEY + ' </dev/null >/dev/null 2>&1');
+			return stat(KEY) ? key_info() : { error: 'ssh-keygen failed' };
+		}
+	},
+	// store a private key given by the user (OpenSSH or PEM text, no passphrase)
+	ssh_key_import: {
+		args: { key: '', force: false },
+		call: function(req) {
+			let k = trim(replace('' + req.args.key, '\r', '')) + '\n';
+			let lines = split(trim(k), '\n');
+			let ok = (length(k) <= 16384 && length(lines) >= 3 && match(lines[0], /^-----BEGIN [A-Z ]*PRIVATE KEY-----$/) != null
+				&& match(lines[length(lines) - 1], /^-----END [A-Z ]*PRIVATE KEY-----$/) != null);
+			for (let i = 1; ok && i < length(lines) - 1; i++)
+				if (!match(lines[i], /^[A-Za-z0-9+\/=: ,.-]*$/))
+					ok = false;
+			if (!ok)
+				return { error: 'this does not look like a private key (-----BEGIN ... PRIVATE KEY-----)' };
+			if (stat(KEY) && !req.args.force)
+				return { error: 'a key exists already' };
+			mkdir('/etc/xguard');
+			system('chmod 700 /etc/xguard');
+			let tmp = '/etc/xguard/.import.key';
+			unlink(tmp);
+			writefile(tmp, k);
+			system('chmod 600 ' + tmp);
+			let pub = sh_out("ssh-keygen -y -f '" + tmp + "' </dev/null");
+			if (!match(pub, /^ssh-|^ecdsa-|^sk-/)) {
+				unlink(tmp);
+				return { error: 'the key cannot be used: passphrase-protected or damaged (remove the passphrase first: ssh-keygen -p)' };
+			}
+			system('mv -f ' + tmp + ' ' + KEY + '; chmod 600 ' + KEY);
+			writefile(KEY + '.pub', pub + '\n');
+			return key_info();
 		}
 	},
 	logs: {

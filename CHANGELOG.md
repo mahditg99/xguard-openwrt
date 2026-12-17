@@ -1,5 +1,15 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.0.3 — SSH key in the web UI / کلید SSH در صفحهٔ وب
+
+**EN**
+- **Nodes → SSH key:** shows the key xguard uses for SSH nodes and `ssh://` sources (type, fingerprint, public key to copy into the server's `authorized_keys`), creates a new ed25519 key, or stores a private key you paste or upload (no passphrase). The private key never leaves the router. Replacing an existing key asks first. Methods: `ssh_key`, `ssh_key_generate`, `ssh_key_import`.
+- An SSH node that has a **password** always logs in with the password; leave the password empty to use the key (the usual reason for `Permission denied (publickey)`: the server only allows keys and the node still had a password).
+
+**FA**
+- **نودها ← کلید SSH:** کلیدی را که xguard برای نودهای SSH و منابع `ssh://` استفاده می‌کند نشان می‌دهد (نوع، اثر انگشت، کلید عمومی برای افزودن به `authorized_keys` سرور)، کلید ed25519 جدید می‌سازد یا کلید خصوصی چسبانده‌شده/بارگذاری‌شده (بدون passphrase) را ذخیره می‌کند. کلید خصوصی هرگز از روتر بیرون نمی‌رود. جایگزینی کلید موجود تأیید می‌خواهد.
+- نود SSH که **رمز** دارد همیشه با رمز وارد می‌شود؛ برای استفاده از کلید رمز را خالی بگذارید (دلیل معمول `Permission denied (publickey)`: سرور فقط کلید می‌پذیرد و نود هنوز رمز داشت).
+
 ## 3.0.2 — version and self-update in the web UI, SSH client included / نسخه و به‌روزرسانی در صفحهٔ وب، کلاینت SSH همراه بسته
 
 **EN**

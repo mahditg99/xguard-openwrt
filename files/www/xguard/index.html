@@ -608,6 +608,7 @@ function vNodes(m) {
     cfg.nodes.length ? tbl(t) : h('p', { class: 'hint' }, L('هنوز نودی نیست؛ پایین همین صفحه یک لینک اشتراک اضافه کنید.', 'No nodes yet. Add a share link below.')), saveBar()));
 
   if (editing >= 0 && cfg.nodes[editing]) m.append(nodeEditor(cfg.nodes[editing]));
+  m.append(sshKeyCard());
 
   let type = 'link';
   const box = h('div');
@@ -904,6 +905,58 @@ function updateCard() {
       ['از GitHub: آخرین Release بررسی و (با SHA256SUMS) تأیید می‌شود. از فایل: بستهٔ ', h('bdi', { class: 'mono' }, pkgPat), ' را از صفحهٔ Release روی کامپیوتر دانلود کنید و اینجا انتخاب کنید (وقتی GitHub روی روتر بسته است).'],
       ['From GitHub: the latest release is checked and verified (SHA256SUMS). From a file: the package ', h('bdi', { class: 'mono' }, pkgPat), ', downloaded from the Release page on your computer (when GitHub is blocked on the router).'])),
     out, logbox);
+}
+
+
+// ---- the SSH key (for SSH nodes and ssh:// sources): create, import, show the public half --------------------
+// The private key stays on the router: it is written by the router itself and never sent to the browser.
+let SSHKEY = null;
+function sshKeyCard() {
+  const body = h('div'), out = h('div');
+  const info = (t, cls) => { out.innerHTML = ''; if (t) out.append(h('p', { class: 'hint ' + (cls || ''), style: 'margin:.5rem 0 0' }, t)); };
+  async function load() {
+    try { SSHKEY = await xg('ssh_key'); draw(); } catch (e) { info(e.message, 't-bad'); }
+  }
+  async function gen() {
+    const force = SSHKEY && SSHKEY.exists;
+    if (force && !confirm(L('کلید فعلی پاک و کلید جدید ساخته شود؟ باید کلید عمومی جدید را دوباره به سرور بدهید.', 'Replace the current key with a new one? You must give the new public key to the server again.'))) return;
+    const r = await xg('ssh_key_generate', { force: !!force });
+    if (r.error) { info(r.error, 't-bad'); return; }
+    SSHKEY = r; draw(); info(L('کلید ساخته شد. کلید عمومی را به authorized_keys سرور اضافه کنید.', 'Key created. Add the public key to the server’s authorized_keys.'), 't-ok');
+  }
+  async function imp(text) {
+    if (!text.trim()) { info(L('متن کلید خصوصی را بچسبانید یا فایل را انتخاب کنید.', 'Paste the private key text or choose a file.'), 't-bad'); return; }
+    const force = SSHKEY && SSHKEY.exists;
+    if (force && !confirm(L('کلید فعلی با این کلید جایگزین شود؟', 'Replace the current key with this one?'))) return;
+    const r = await xg('ssh_key_import', { key: text, force: !!force });
+    if (r.error) { info(r.error, 't-bad'); return; }
+    SSHKEY = r; draw(); info(L('کلید ذخیره شد.', 'Key saved.'), 't-ok');
+  }
+  function draw() {
+    body.innerHTML = '';
+    const k = SSHKEY;
+    if (k && k.exists && !k.error) {
+      body.append(
+        h('div', { class: 'kv' }, h('span', { class: 'k' }, L('نوع', 'Type')), h('span', { class: 'v' }, val((k.type || '') + (k.bits ? ' ' + k.bits : '')))),
+        h('div', { class: 'kv' }, h('span', { class: 'k' }, L('اثر انگشت', 'Fingerprint')), h('span', { class: 'v mono' }, val(k.fingerprint || '—'))),
+        h('label', { class: 'f' }, L('کلید عمومی (این را به authorized_keys سرور اضافه کنید)', 'Public key (add this to the server’s authorized_keys)')),
+        h('textarea', { readonly: 'readonly', class: 'ltr', rows: 3, style: 'width:100%;font-family:monospace;font-size:.8rem', onfocus: e => e.target.select() }, k.public));
+    } else body.append(h('p', { class: 'hint' }, k && k.error ? k.error : L('هنوز کلیدی نیست. یکی بسازید یا کلید خصوصی خودتان را اضافه کنید.', 'There is no key yet. Create one or add your own private key.')));
+  }
+  const ta = h('textarea', { class: 'ltr', rows: 4, placeholder: '-----BEGIN OPENSSH PRIVATE KEY-----\n…', style: 'display:none;width:100%;font-family:monospace;font-size:.8rem' });
+  const file = h('input', { type: 'file', style: 'display:none', onchange: async e => { const f = e.target.files[0]; e.target.value = ''; if (f && f.size < 20000) { ta.value = await f.text(); ta.style.display = 'block'; bSave.style.display = ''; } else if (f) info(L('فایل بزرگ‌تر از یک کلید است.', 'The file is too big for a key.'), 't-bad'); } });
+  const bSave = btn('', 'check', L('ذخیرهٔ این کلید', 'Save this key'), async () => { await imp(ta.value); ta.value = ''; ta.style.display = 'none'; bSave.style.display = 'none'; });
+  bSave.style.display = 'none';
+  const bPaste = btn('sec', 'plus', L('افزودن کلید خصوصی…', 'Add a private key…'), () => { ta.style.display = ta.style.display === 'none' ? 'block' : 'none'; bSave.style.display = ta.style.display === 'none' ? 'none' : ''; });
+  const bFile = btn('sec', 'download', L('از فایل…', 'From a file…'), () => file.click());
+  load();
+  return h('div', { class: 'card' }, h('h2', { class: 'ct' }, ic('lock'), L('کلید SSH', 'SSH key')),
+    h('p', { class: 'hint', style: 'margin-top:0' }, L(
+      ['برای نودهای SSH که رمز ندارند (و منابع ', h('bdi', { class: 'mono' }, 'ssh://'), '). کلید خصوصی روی روتر می‌ماند و هرگز نمایش داده نمی‌شود. اگر نود رمز داشته باشد کلید استفاده نمی‌شود.'],
+      ['For SSH nodes without a password (and ', h('bdi', { class: 'mono' }, 'ssh://'), ' sources). The private key stays on the router and is never shown. A node with a password does not use the key.'])),
+    body,
+    h('div', { class: 'row' }, btn('', 'plus', L('ساخت کلید جدید', 'Create a new key'), gen), bPaste, bFile, file),
+    ta, h('div', { class: 'row' }, bSave), out);
 }
 
 // where the xray binary lives

@@ -46,7 +46,7 @@ uci set xguard.main.enabled=1 ; uci commit xguard      # ناظر تا حدود 
 | `json` | یک آبجکت outbound در xray، **یا آرایه = زنجیره**: عنصر ۰ خروجی نهایی است و هر عنصر بعدی upstream قبلی (`dialerProxy` خودکار تنظیم می‌شود). tagها را خود xguard می‌دهد. |
 | `host`، `port`، `user` | سرور SSH (نوع `ssh`). |
 | `password` | رمز SSH (با `sshpass`). خالی ← احراز هویت با کلید. |
-| `keyfile` | مسیر کلید خصوصی، پیش‌فرض `/etc/xguard/id_ed25519` (`xguardctl genkey`). |
+| `keyfile` | مسیر کلید خصوصی، پیش‌فرض `/etc/xguard/id_ed25519` (کلید را در صفحهٔ وب بسازید یا اضافه کنید: *نودها ← کلید SSH*، یا `xguardctl genkey`). فقط وقتی `password` خالی است استفاده می‌شود. |
 
 پارامترهای لینک که فهمیده می‌شوند: `type` (tcp/raw، ws، grpc، httpupgrade، xhttp/splithttp، kcp)، `security` (none/tls/reality)، `sni`، `host`، `path`، `serviceName`، `mode`، `alpn`، `fp`، `flow`، `encryption`، `pbk`، `sid`، `spx`، `headerType`، `seed`، `allowInsecure`، `extra` (xhttp). برای هر چیز دیگر از نود `json` استفاده کنید.
 

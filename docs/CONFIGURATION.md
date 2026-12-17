@@ -46,7 +46,7 @@ The supervisor (`xguardd`) watches the file (and `/tmp/dhcp.leases`) and re-appl
 | `json` | One xray outbound object, **or an array = chain**: element 0 is the exit, each next element is its upstream (`dialerProxy` is set automatically). Tags are assigned by xguard. |
 | `host`, `port`, `user` | SSH server (type `ssh`). |
 | `password` | SSH password (uses `sshpass`). Empty → key authentication. |
-| `keyfile` | Private key path, default `/etc/xguard/id_ed25519` (`xguardctl genkey`). |
+| `keyfile` | Private key path, default `/etc/xguard/id_ed25519` (create or add the key in the web UI: *Nodes → SSH key*, or `xguardctl genkey`). Used only when `password` is empty. |
 
 Link parameters understood: `type` (tcp/raw, ws, grpc, httpupgrade, xhttp/splithttp, kcp), `security` (none/tls/reality), `sni`, `host`, `path`, `serviceName`, `mode`, `alpn`, `fp`, `flow`, `encryption`, `pbk`, `sid`, `spx`, `headerType`, `seed`, `allowInsecure`, `extra` (xhttp). Anything else: use a `json` node.
 
