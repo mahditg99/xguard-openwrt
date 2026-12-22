@@ -1,5 +1,15 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.0.6 — internal names from your own DNS server / نام‌های داخلی از DNS خودتان
+
+**EN**
+- **Fix:** exempted ("whitelist") domains served by a DNS server of your own that answers with private addresses (for example `*.corp.internal` → `192.168.x.x`, `dns_bypass` = that server) did not resolve: dnsmasq's DNS-rebinding protection dropped the answers (`possible DNS-rebind attack detected` in the system log). When `dns_bypass` is a **private** IPv4 address, xguard now takes the exempted domains out of that protection (dnsmasq `rebind_domain`), and removes its entries again when a domain leaves the list, `dns_bypass` changes, or xguard is stopped or removed. Entries you added yourself are never touched. With a public or empty `dns_bypass` the protection stays as it was.
+- Note: this covers **every** domain in the list, including a suffix such as `*.ir`. That server is trusted to return private addresses for them.
+
+**FA**
+- **رفع اشکال:** دامنه‌های مستثنا («لیست سفید») که DNS خودتان برایشان آدرس خصوصی برمی‌گرداند (مثلاً `*.corp.internal` ← `192.168.x.x` و `dns_bypass` = همان سرور) باز نمی‌شدند: محافظت DNS-rebinding در dnsmasq جواب‌ها را دور می‌ریخت (پیام `possible DNS-rebind attack detected` در لاگ سیستم). حالا وقتی `dns_bypass` یک IPv4 **خصوصی** باشد، xguard دامنه‌های مستثنا را از این محافظت خارج می‌کند (`rebind_domain` در dnsmasq) و وقتی دامنه از لیست برداشته شود، `dns_bypass` عوض شود یا xguard متوقف یا حذف شود، ورودی‌های خودش را پاک می‌کند. به ورودی‌هایی که خودتان اضافه کرده‌اید دست نمی‌زند. با `dns_bypass` عمومی یا خالی، محافظت مثل قبل می‌ماند.
+- توجه: این شامل **همهٔ** دامنه‌های لیست می‌شود، از جمله پسوندی مثل `*.ir`؛ یعنی به آن سرور اعتماد می‌شود که برایشان آدرس خصوصی بدهد.
+
 ## 3.0.5 — "Update from GitHub" downloads through the API / دانلود به‌روزرسانی از GitHub از راه API
 
 **EN**

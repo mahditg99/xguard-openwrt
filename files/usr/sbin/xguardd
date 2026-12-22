@@ -147,8 +147,30 @@ dns_nftset() {
 	echo "$new" > $RUN/nftsets.sig
 }
 
+# dnsmasq's DNS-rebinding protection drops upstream answers that point to private addresses. A resolver of the user's
+# own on a private address (dns_bypass) serves internal names, which are exactly such answers, so the exempted domains
+# are taken out of that protection - only then: with a public or the automatic resolver it stays. $1 = the domains to
+# take out (empty = remove ours). $ETC/rebind.added lists what xguard added; entries of the user are never touched.
+# Sets `changed` of dns_hook (dynamic scope).
+dns_rebind() {
+	local f=$ETC/rebind.added have prev mine="" d
+	prev=$(echo $(cat $f 2>/dev/null))
+	have=$(uci -q get dhcp.@dnsmasq[0].rebind_domain)
+	for d in $prev; do
+		case " $1 " in *" $d "*) continue;; esac
+		case " $have " in *" $d "*) uci -q del_list dhcp.@dnsmasq[0].rebind_domain="$d"; changed=1;; esac
+	done
+	for d in $1; do
+		case " $have " in
+			*" $d "*) case " $prev " in *" $d "*) mine="$mine $d";; esac;;
+			*) uci -q add_list dhcp.@dnsmasq[0].rebind_domain="$d"; have="$have $d"; mine="$mine $d"; changed=1;;
+		esac
+	done
+	if [ -n "$mine" ]; then printf '%s\n' $mine > $f; else rm -f $f; fi
+}
+
 dns_hook() {
-	local port want cur changed=0 f dom dns doms="" want_srv sets="" s blocked
+	local port want cur changed=0 f dom dns doms="" want_srv sets="" s blocked internal=""
 	port=$(opt dns_port 15353)
 	want="127.0.0.1#$port"
 	NFTSETS=
@@ -163,7 +185,16 @@ dns_hook() {
 		for dom in $doms; do
 			case " $blocked " in *" $dom "*) continue;; esac	# the blacklist wins
 			[ -n "$dns" ] && want_srv="$want_srv /$dom/$dns"
+			internal="$internal $dom"
 		done
+		# rebind protection: see dns_rebind
+		[ -n "$(opt dns_bypass '')" ] || internal=
+		case "$dns" in
+			10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|169.254.*) ;;
+			100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) ;;
+			*) internal=;;
+		esac
+		dns_rebind "$internal"
 		# blacklisted domains (and their sub-domains) are never forwarded: dnsmasq answers "no such name"
 		for dom in $blocked; do
 			want_srv="$want_srv /$dom/"
@@ -181,6 +212,7 @@ dns_hook() {
 		fi
 	else
 		dns_nftset "" ""
+		dns_rebind ""
 		if [ -f $DNSBAK ]; then
 			uci -q delete dhcp.@dnsmasq[0].server
 			for s in $(sed -n 's/^server=//p' $DNSBAK); do uci -q add_list dhcp.@dnsmasq[0].server="$s"; done
