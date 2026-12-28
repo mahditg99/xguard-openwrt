@@ -169,6 +169,28 @@ dns_rebind() {
 	if [ -n "$mine" ]; then printf '%s\n' $mine > $f; else rm -f $f; fi
 }
 
+# Several plain servers in dns_bypass: ask them in the order of the list. By default dnsmasq asks several at once and then
+# stays with the one that answered first, and "no such name" is an answer too: after one slow reply of the user's own
+# server the other one took over and internal names stopped resolving. strictorder is global, but the only other upstream
+# is xray's DNS inbound. The original value is kept in $ETC/dnsorder.orig. $1 = number of servers (0/1 = put it back).
+# Sets `changed` of dns_hook (dynamic scope).
+dns_order() {
+	local f=$ETC/dnsorder.orig cur v
+	cur=$(uci -q get dhcp.@dnsmasq[0].strictorder)
+	if [ "$1" -gt 1 ]; then
+		if [ "$cur" != 1 ]; then
+			[ -f $f ] || echo "strictorder=$cur" > $f
+			uci -q set dhcp.@dnsmasq[0].strictorder=1
+			changed=1
+		fi
+	elif [ -f $f ]; then
+		v=$(sed -n 's/^strictorder=//p' $f)
+		if [ -n "$v" ]; then uci -q set dhcp.@dnsmasq[0].strictorder="$v"; else uci -q delete dhcp.@dnsmasq[0].strictorder; fi
+		rm -f $f
+		changed=1
+	fi
+}
+
 dns_hook() {
 	local port want cur changed=0 f dom dns doms="" want_srv sets="" s blocked internal=""
 	port=$(opt dns_port 15353)
@@ -190,6 +212,7 @@ dns_hook() {
 		# rebind protection: see dns_rebind
 		[ "$(echo "$f" | sed -n 2p)" = 1 ] || internal=
 		dns_rebind "$internal"
+		if [ -n "$doms" ]; then dns_order $(echo "$dns" | wc -w); else dns_order 0; fi
 		# blacklisted domains (and their sub-domains) are never forwarded: dnsmasq answers "no such name"
 		for dom in $blocked; do
 			want_srv="$want_srv /$dom/"
@@ -208,6 +231,7 @@ dns_hook() {
 	else
 		dns_nftset "" ""
 		dns_rebind ""
+		dns_order 0
 		if [ -f $DNSBAK ]; then
 			uci -q delete dhcp.@dnsmasq[0].server
 			for s in $(sed -n 's/^server=//p' $DNSBAK); do uci -q add_list dhcp.@dnsmasq[0].server="$s"; done

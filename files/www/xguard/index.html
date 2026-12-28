@@ -807,8 +807,8 @@ function vSettings(m) {
       dnsFld(L('DNS راه دور (از داخل تونل)', 'Remote DNS (through the tunnel)'), 'dns_remote', 'https://1.1.1.1/dns-query\ntcp://8.8.8.8'),
       dnsFld(L('DNS مستقیم برای دامنه‌های مستثنا (اختیاری)', 'Direct DNS for exempted domains (optional)'), 'dns_bypass', '178.22.122.100\n185.51.200.2')),
     h('p', { class: 'hint' }, L(
-      'هر خط یک سرور؛ به ترتیب امتحان می‌شوند (DNS مستقیمِ معمولی را dnsmasq می‌پرسد و خودش سرور پاسخ‌گو را انتخاب می‌کند). انواع مجاز: IP معمولی مثل 1.1.1.1 یا 1.1.1.1:5353، ‏tcp://1.1.1.1 و DNS over HTTPS مثل https://1.1.1.1/dns-query. چیزی نصب نمی‌شود؛ این‌ها را خود xray می‌فهمد. با نود SSH، ‏IP معمولی خودکار با TCP پرسیده می‌شود.',
-      'One server per line, tried in order (plain direct servers are asked by dnsmasq, which picks the one that answers). Allowed: a plain IP such as 1.1.1.1 or 1.1.1.1:5353, tcp://1.1.1.1, and DNS over HTTPS such as https://1.1.1.1/dns-query. Nothing has to be installed: xray speaks all of them. With an SSH node a plain IP is asked over TCP automatically.')),
+      'هر خط یک سرور؛ به ترتیب پرسیده می‌شوند و سرور بعدی فقط وقتی به کار می‌آید که قبلی جواب ندهد. «چنین نامی وجود ندارد» هم جواب است؛ پس اگر نام‌های داخلی دارید، DNS داخلی را اول بنویسید و سرور بعدی هم باید همان نام‌ها را بشناسد. انواع مجاز: IP معمولی مثل 1.1.1.1 یا 1.1.1.1:5353، ‏tcp://1.1.1.1 و DNS over HTTPS مثل https://1.1.1.1/dns-query. چیزی نصب نمی‌شود؛ این‌ها را خود xray می‌فهمد. با نود SSH، ‏IP معمولی خودکار با TCP پرسیده می‌شود.',
+      'One server per line, asked in order; the next one is used only when the one before does not answer. “No such name” is an answer too: if you have internal names, put your internal DNS first, and any server after it should know the same names. Allowed: a plain IP such as 1.1.1.1 or 1.1.1.1:5353, tcp://1.1.1.1, and DNS over HTTPS such as https://1.1.1.1/dns-query. Nothing has to be installed: xray speaks all of them. With an SSH node a plain IP is asked over TCP automatically.')),
     dnsWarn,
     h('div', { class: 'grid' },
       fld(L('آدرس تست سلامت', 'Health-check URL'), 'probe_url'),

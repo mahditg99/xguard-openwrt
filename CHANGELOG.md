@@ -1,5 +1,15 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.1.1 — direct DNS servers are asked in order / پرسیدن DNSهای مستقیم به ترتیب
+
+**EN**
+- **Fix:** with several plain servers in `dns_bypass`, dnsmasq asked more than one at once and kept using the one that answered first. If only your own server knows your internal names, the other one's "no such name" could win and those names stopped opening. The servers are now asked in the order of the list (dnsmasq `strictorder`; your own value is restored when it is no longer needed). The next server is used only when the one before does not answer.
+- Put your internal DNS server first. Any server after it should know the same names: "no such name" is an answer, also during a hiccup of the first server.
+
+**FA**
+- **رفع اشکال:** با چند سرور معمولی در `dns_bypass`، ‏dnsmasq همزمان از بیش از یکی می‌پرسید و سراغ همان که زودتر جواب داده بود می‌رفت. اگر نام‌های داخلی را فقط DNS خودتان بشناسد، «چنین نامی وجود ندارد» از سرور دیگر می‌توانست برنده شود و آن نام‌ها باز نمی‌شدند. حالا سرورها به ترتیب لیست پرسیده می‌شوند (`strictorder` در dnsmasq؛ وقتی لازم نباشد مقدار قبلی شما برمی‌گردد) و بعدی فقط وقتی به کار می‌آید که قبلی جواب ندهد.
+- DNS داخلی را اول بنویسید. سرورهای بعدی هم باید همان نام‌ها را بشناسند: «وجود ندارد» هم جواب است، حتی در یک مکث کوتاه سرور اول.
+
 ## 3.1.0 — works with xray 26.12.22, several DNS servers, DNS over HTTPS / سازگار با xray 26.12.22، چند سرور DNS و DNS over HTTPS
 
 **EN**

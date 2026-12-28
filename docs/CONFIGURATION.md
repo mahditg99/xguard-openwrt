@@ -52,7 +52,8 @@ The supervisor (`xguardd`) watches the file (and `/tmp/dhcp.leases`) and re-appl
 	list dns_bypass '185.51.200.2'
 ```
 
-- dnsmasq only speaks plain DNS. A `tcp://` or `https://` entry in `dns_bypass` therefore moves the whole list to xray (asked in order, sent out directly): while xray is down the exempted domains do not resolve. With plain IPs only they do; dnsmasq then picks the server that answers.
+- dnsmasq only speaks plain DNS. A `tcp://` or `https://` entry in `dns_bypass` therefore moves the whole list to xray (asked in order, sent out directly): while xray is down the exempted domains do not resolve. With plain IPs only they do.
+- The servers are asked in the order of the list; the next one is used only when the one before does not answer (for several plain servers in `dns_bypass` xguard sets dnsmasq's `strictorder` and restores your value afterwards). "No such name" is an answer too: with internal names put your internal DNS server first, and any server after it should know the same names, otherwise it can answer "no such name" during a hiccup of the first.
 - The name in a `dns_bypass` URL is looked up with `bootstrap_dns`.
 - DNS over TLS and DNS over QUIC are not supported (xray has no DoT, and sends DoQ only outside the tunnel). Invalid entries are refused by the web UI and ignored, with a warning in the log, in the config file.
 
