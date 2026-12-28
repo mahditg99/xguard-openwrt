@@ -94,7 +94,7 @@ teardown_routing() {
 
 # dnsmasq must resolve only through xray's DNS inbound (no DNS leak, fails closed).
 # Exempted (bypass) domains are the exception: they use the plain resolver outside the tunnel
-# (server=/domain/ip), and - if dnsmasq was built with nftset (dnsmasq-full) - their addresses are put into
+# (server=/domain/ip, one per server; when dns_bypass has a tcp:// or https:// entry xray asks instead), and - if dnsmasq was built with nftset (dnsmasq-full) - their addresses are put into
 # the nft set "bypass_dyn", which the kill-switch and the redirect skip, so they work even with xray down.
 
 # OpenWrt's dnsmasq only turns `config ipset` sections into nftset= lines (an option in the dnsmasq section is
@@ -148,7 +148,7 @@ dns_nftset() {
 }
 
 # dnsmasq's DNS-rebinding protection drops upstream answers that point to private addresses. A resolver of the user's
-# own on a private address (dns_bypass) serves internal names, which are exactly such answers, so the exempted domains
+# own on a private address (in dns_bypass) serves internal names, which are exactly such answers, so the exempted domains
 # are taken out of that protection - only then: with a public or the automatic resolver it stays. $1 = the domains to
 # take out (empty = remove ours). $ETC/rebind.added lists what xguard added; entries of the user are never touched.
 # Sets `changed` of dns_hook (dynamic scope).
@@ -176,7 +176,7 @@ dns_hook() {
 	NFTSETS=
 	if [ "$1" = on ]; then
 		f=$(gen bypassdns 2>/dev/null)
-		dns=$(echo "$f" | sed -n 1p); doms=$(echo "$f" | sed 1d)
+		dns=$(echo "$f" | sed -n 1p); doms=$(echo "$f" | sed 1,2d)
 		want_srv="$want"
 		NFTSETS=$(gen nftsets 2>/dev/null)
 		# plain dnsmasq has no nftset: then only the harvester fills the sets (from the query log)
@@ -184,16 +184,11 @@ dns_hook() {
 		blocked=$(echo $(gen blockdns 2>/dev/null))
 		for dom in $doms; do
 			case " $blocked " in *" $dom "*) continue;; esac	# the blacklist wins
-			[ -n "$dns" ] && want_srv="$want_srv /$dom/$dns"
+			for s in $dns; do want_srv="$want_srv /$dom/$s"; done
 			internal="$internal $dom"
 		done
 		# rebind protection: see dns_rebind
-		[ -n "$(opt dns_bypass '')" ] || internal=
-		case "$dns" in
-			10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|169.254.*) ;;
-			100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) ;;
-			*) internal=;;
-		esac
+		[ "$(echo "$f" | sed -n 2p)" = 1 ] || internal=
 		dns_rebind "$internal"
 		# blacklisted domains (and their sub-domains) are never forwarded: dnsmasq answers "no such name"
 		for dom in $blocked; do

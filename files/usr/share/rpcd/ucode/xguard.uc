@@ -6,7 +6,7 @@
 import { cursor } from 'uci';
 import { readfile, writefile, lsdir, stat, popen, open, unlink, mkdir } from 'fs';
 import { parse_link } from '/usr/lib/xguard/links.uc';
-import { load_config, classify_bypass, xg_cursor, xray_bin, xray_storage, xray_arch, wan_ifaces, mem_limits, aslice } from '/usr/lib/xguard/core.uc';
+import { load_config, classify_bypass, parse_dns, dns_words, xg_cursor, xray_bin, xray_storage, xray_arch, wan_ifaces, mem_limits, aslice } from '/usr/lib/xguard/core.uc';
 import { report } from '/usr/lib/xguard/acctlib.uc';
 
 const RUN = '/tmp/xguard';
@@ -18,8 +18,8 @@ function cur() {
 	return xg_cursor();
 }
 const MAIN_KEYS = [
-	'enabled', 'node', 'log_level', 'dns_remote', 'probe_url', 'probe_interval', 'fail_threshold',
-	'mem_limit', 'rss_kill', 'sniffing', 'block_quic', 'dns_bypass', 'default_mode', 'router_mode',
+	'enabled', 'node', 'log_level', 'probe_url', 'probe_interval', 'fail_threshold',
+	'mem_limit', 'rss_kill', 'sniffing', 'block_quic', 'default_mode', 'router_mode',
 	'accounting', 'reset_time', 'tz_offset', 'acct_days',
 	'def_wl_mb', 'def_wl_kbps', 'def_vpn_mb', 'def_vpn_kbps', 'xray_storage', 'xray_path'
 ];
@@ -27,6 +27,7 @@ const QUOTA_KEYS = [ 'name', 'ip', 'mac', 'wl_mb', 'wl_kbps', 'vpn_mb', 'vpn_kbp
 const RE_MAC = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
 const RE_IP4 = /^[0-9]{1,3}(\.[0-9]{1,3}){3}(\/[0-9]{1,2})?$/;
 const MAIN_LISTS = [ 'source', 'wan_if' ];
+const DNS_LISTS = [ 'dns_remote', 'dns_bypass' ];	// lists too, but also read as one option (before 3.1)
 const NODE_TYPES = [ 'link', 'json', 'ssh' ];
 const IFACE_MODES = [ 'vpn', 'direct', 'block' ];
 
@@ -137,6 +138,8 @@ function get_config() {
 				out.main[k] = s[k];
 		for (let k in MAIN_LISTS)
 			out.main[k] = (type(s[k]) == 'array') ? s[k] : (s[k] ? [ s[k] ] : []);
+		for (let k in DNS_LISTS)
+			out.main[k] = dns_words(s[k]);
 	});
 	c.foreach('xguard', 'node', (s) => {
 		push(out.nodes, {
@@ -235,8 +238,10 @@ function save_config(req) {
 			die('tz_offset is minutes from UTC, e.g. 210 for Tehran');
 		if (d.main && d.main.default_mode && !(d.main.default_mode in [ 'vpn', 'direct' ]))
 			die('default_mode must be vpn or direct');
-		if (d.main && d.main.dns_bypass && !match(trim('' + d.main.dns_bypass), /^[A-Za-z0-9.:\/_-]+$/))
-			die('bad dns_bypass: ' + d.main.dns_bypass);
+		for (let k in DNS_LISTS)
+			for (let w in dns_words(d.main ? d.main[k] : null))
+				if (!parse_dns(w))
+					die('bad ' + k + ' entry: ' + w + ' (examples: 1.1.1.1  tcp://1.1.1.1  https://1.1.1.1/dns-query)');
 		if (d.main && d.main.xray_storage && !(d.main.xray_storage in [ 'ram', 'flash', 'system' ]))
 			die('xray_storage must be ram, flash or system');
 		if (d.main && d.main.xray_path && !match('' + d.main.xray_path, /^\/[A-Za-z0-9._\/-]+$/))
@@ -273,6 +278,15 @@ function save_config(req) {
 				else
 					c.delete('xguard', 'main', k);
 			}
+		}
+
+		for (let k in DNS_LISTS) {
+			if (!d.main || d.main[k] == null)
+				continue;
+			c.delete('xguard', 'main', k);	// it may be an option: a list replaces it
+			let w = dns_words(d.main[k]);
+			if (length(w))
+				c.set('xguard', 'main', k, w);
 		}
 
 		if (d.nodes != null) {
@@ -368,7 +382,9 @@ function save_config(req) {
 			}
 		}
 		c.save('xguard');
-		c.commit('xguard');
+		// OpenWrt 22.03's ucode refuses commit(<package>) ("Invalid argument"); only xguard is loaded in this cursor
+		if (!c.commit('xguard') && !c.commit())
+			die('could not write /etc/config/xguard: ' + c.error());
 	} catch (e) {
 		return { error: '' + e };
 	}

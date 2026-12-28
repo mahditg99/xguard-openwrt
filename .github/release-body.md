@@ -2,7 +2,9 @@
 
 > Verified on a real **Xiaomi AX3000T** (OpenWrt 24.10, aarch64) and in OpenWrt 22.03 / 23.05 / 24.10 / 25.12 rootfs images (packages install with their dependencies; all test suites pass). Keep a backup of your settings. / روی **Xiaomi AX3000T** واقعی (OpenWrt 24.10) و در ایمیج‌های OpenWrt 22.03 / 23.05 / 24.10 / 25.12 آزموده شده. از تنظیمات پشتیبان بگیرید.
 
-### What's new in 3.0 / تغییرات این نسخه
+### What's new in 3.x / تغییرات این نسخه
+- **3.1.0: works with xray-core 26.12.22** (important: older xguard versions cannot start that xray, and the `github` source takes the latest one). **If your VPN stopped after a reboot, update to this version.** / **سازگار با xray-core 26.12.22** (مهم: نسخه‌های قبلی xguard با آن اجرا نمی‌شوند و منبع `github` همیشه آخرین نسخه را می‌گیرد). **اگر VPN بعد از ریبوت بالا نیامد، به این نسخه به‌روزرسانی کنید.**
+- **3.1.0: several DNS servers and DNS over HTTPS** for both the tunnel and the exempted domains, no extra packages; saving in the web UI works on OpenWrt 22.03. / **چند سرور DNS و DNS over HTTPS** هم برای تونل و هم برای دامنه‌های مستثنا، بدون بستهٔ اضافه؛ ذخیره از صفحهٔ وب روی OpenWrt 22.03 درست شد.
 - **3.0.6: internal names from your own DNS server** (`dns_bypass` = a private address): the exempted domains are no longer dropped by dnsmasq's DNS-rebinding protection. / **نام‌های داخلی از DNS خودتان** (`dns_bypass` = آدرس خصوصی): محافظت DNS-rebinding دیگر دامنه‌های مستثنا را دور نمی‌ریزد.
 - **3.0.5: downloads from GitHub work on every router** (*Update from GitHub*, `install.sh`, xray-core `github` source): OpenWrt's `uclient-fetch` stalls on github.com's long redirect headers, so they now go through GitHub's API. `install.sh` can be run from `raw.githubusercontent.com`. / **دانلود از GitHub روی همهٔ روترها کار می‌کند** (به‌روزرسانی از GitHub، `install.sh` و منبع `github` برای xray-core): `uclient-fetch` در OpenWrt روی هدرهای طولانی ریدایرکت github.com گیر می‌کرد؛ حالا از API خود GitHub می‌گیرند.
 - **3.0.4: exempted domains work again with `router_mode vpn` (SSH nodes)** / **دامنه‌های مستثنا با `router_mode vpn` (نود SSH) دوباره کار می‌کنند.**

@@ -21,8 +21,8 @@ The supervisor (`xguardd`) watches the file (and `/tmp/dhcp.leases`) and re-appl
 | `bootstrap_dns` | `1.1.1.1 8.8.8.8` | Plain DNS servers used **directly** (not through the tunnel) only to resolve download hosts while xray is not running yet, after the WAN's own resolvers. Change them if they are blocked on your network. |
 | `wan_if` (list) | *(detected)* | Interface(s) facing the internet; forwarded traffic from `vpn`/`block` clients towards them is dropped. Not set = the networks of the firewall's masquerading zone(s) (WAN port, `pppoe-wan`, Wi‑Fi client uplink, …; `xguardctl wan` lists them), re-checked while running. |
 | `default_mode` | `direct` | Global policy for **every** client, including devices that are not listed anywhere: `direct` = nobody is proxied unless you mark an interface/device `vpn`; `vpn` = everybody (anything not coming from `wan_if`) is proxied and cut off when the tunnel is down, unless you mark an interface/device `direct`. `block` interfaces are always cut off. Access to the router itself (web UI, SSH, DNS, DHCP) is never affected. |
-| `dns_remote` | `tcp://1.1.1.1` | DNS server used **through the tunnel** (`tcp://` is required for SSH nodes). |
-| `dns_bypass` | *(empty = the WAN upstream resolver, else `bootstrap_dns`)* | Optional resolver (e.g. `178.22.122.100`) used **directly, outside the tunnel**, only for the domains in your `bypass` list (geo-DNS: local sites resolve to local IPs). Empty = those domains are resolved through the tunnel like everything else. A **private** address here (your own DNS server with internal names, e.g. `192.168.2.97`) also takes the listed domains out of dnsmasq's DNS-rebinding protection, so private answers for them are accepted. |
+| `dns_remote` | `tcp://1.1.1.1` | List of DNS servers used **through the tunnel**, tried in order (2 s each, 4 s for the last). See *DNS servers* below for the accepted types. With an SSH node (no UDP) a plain IP is asked over TCP. |
+| `dns_bypass` | *(empty = the WAN upstream resolver, else `bootstrap_dns`)* | Optional list of resolvers (e.g. `178.22.122.100`) used **directly, outside the tunnel**, only for the domains in your `bypass` list (geo-DNS: local sites resolve to local IPs). Plain IPs are asked by dnsmasq and work even while xray is down; with a `tcp://` or `https://` entry the whole list is asked through xray (see *DNS servers*). If one of the servers has a **private** address (your own DNS server with internal names, e.g. `192.168.2.97`), the listed domains are also taken out of dnsmasq's DNS-rebinding protection, so private answers for them are accepted, from any server of the list. |
 | `probe_url` | `https://www.gstatic.com/generate_204` | URL xray's observatory fetches through the tunnel to decide "alive". |
 | `probe_interval` | `10` | Seconds between probes. |
 | `fail_threshold` | `3` | Dead probes in a row before switching to the next node (`fail_threshold × probe_interval` seconds). |
@@ -34,6 +34,27 @@ The supervisor (`xguardd`) watches the file (and `/tmp/dhcp.leases`) and re-appl
 | `block_quic` | `1` | Drop UDP/443 so browsers fall back to TCP (always on for SSH nodes). |
 | `time_hosts` | `1.1.1.1 neverssl.com` | Hosts queried over plain HTTP (port 80) for the `Date:` header, used to fix the router clock (no RTC; NTP may be blocked). |
 | `redir_port`, `tproxy_port`, `dns_port`, `socks_port`, `ssh_socks_port`, `metrics_port` | `12345`, `12346`, `15353`, `10808`, `10809`, `11111` | Local ports of xray's inbounds / the SSH SOCKS helper / the metrics endpoint. Change only on conflicts. |
+
+### DNS servers
+
+`dns_remote` and `dns_bypass` take several servers (`list`, or one `option` with spaces between them). Nothing has to be installed: xray speaks all of these.
+
+| Entry | Type |
+|---|---|
+| `1.1.1.1`, `1.1.1.1:5353` | plain DNS (an address, not a name) |
+| `tcp://1.1.1.1`, `tcp://host:port` | DNS over TCP |
+| `https://1.1.1.1/dns-query`, `https://dns.google` | DNS over HTTPS (default path `/dns-query`) |
+
+```
+	list dns_remote 'https://1.1.1.1/dns-query'
+	list dns_remote 'tcp://8.8.8.8'
+	list dns_bypass '178.22.122.100'
+	list dns_bypass '185.51.200.2'
+```
+
+- dnsmasq only speaks plain DNS. A `tcp://` or `https://` entry in `dns_bypass` therefore moves the whole list to xray (asked in order, sent out directly): while xray is down the exempted domains do not resolve. With plain IPs only they do; dnsmasq then picks the server that answers.
+- The name in a `dns_bypass` URL is looked up with `bootstrap_dns`.
+- DNS over TLS and DNS over QUIC are not supported (xray has no DoT, and sends DoQ only outside the tunnel). Invalid entries are refused by the web UI and ignored, with a warning in the log, in the config file.
 
 ## `config node '<id>'`
 

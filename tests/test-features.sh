@@ -166,6 +166,80 @@ has   "router UDP skips the bypass DNS server"   'ip daddr 9.9.9.9 udp dport 53 
 eq    "both router chains carry the rule" "2" "$(echo "$RN" | grep -c 'ip daddr 9.9.9.9 udp dport 53 return')"
 uci -c $SIM/conf delete xguard.main.dns_bypass; uci -c $SIM/conf set xguard.main.router_mode=direct; uci -c $SIM/conf commit xguard
 
+echo "== several DNS servers and DNS types (dns_remote, dns_bypass)"
+U="uci -c $SIM/conf"
+flat() { $G xray ${1:-n1} 2>$SIM/warn | tr -d '\n\t ' ; }
+setl() { # setl <key> <entry>...   (a uci list)
+	local k=$1 e; shift
+	$U -q delete xguard.main.$k
+	for e in "$@"; do $U add_list xguard.main.$k="$e"; done
+	$U commit xguard
+}
+has   "nothing configured: the default, through the tunnel" '{"address":"tcp://1.1.1.1"}\]' "$(flat)"
+$U set xguard.main.dns_remote='tcp://9.9.9.9'; $U commit xguard
+has   "one option (configs before 3.1) still works"     '{"address":"tcp://9.9.9.9"}\]' "$(flat)"
+$U set xguard.main.dns_remote='tcp://9.9.9.9, 8.8.4.4'; $U commit xguard
+has   "one option with two entries"                     '{"address":"tcp://9.9.9.9","timeoutMs":2000},{"address":"8.8.4.4"}\]' "$(flat)"
+setl dns_remote https://1.1.1.1/dns-query https://dns.google 8.8.8.8:5353 tcp://9.9.9.9:54
+has   "a list keeps its order; types, ports, default DoH path" \
+      '{"address":"https://1.1.1.1/dns-query","timeoutMs":2000},{"address":"https://dns.google/dns-query","timeoutMs":2000},{"address":"8.8.8.8","port":5353,"timeoutMs":2000},{"address":"tcp://9.9.9.9:54"}\]' "$(flat)"
+setl dns_remote https+local://1.1.1.1/dns-query localhost tls://1.1.1.1 1.1.1.999 1.1.1.1:99999 dns.google
+has   "invalid entries never replace the tunnel's DNS by a local one" '{"address":"tcp://1.1.1.1"}\]' "$(flat)"
+eq    "each invalid entry is reported"                  "6" "$(grep -c 'invalid dns_remote' $SIM/warn)"
+$U set xguard.s1=node; $U set xguard.s1.type=ssh; $U set xguard.s1.host=203.0.113.20; $U set xguard.s1.user=root
+setl dns_remote 8.8.8.8 https://1.1.1.1/dns-query
+has   "SSH node (no UDP): plain DNS is asked over TCP"  '{"address":"tcp://8.8.8.8","timeoutMs":2000},{"address":"https://1.1.1.1/dns-query"}\]' "$(flat s1)"
+$U delete xguard.s1; $U delete xguard.main.dns_remote; $U commit xguard
+
+setl dns_bypass 178.22.122.100 192.168.2.97:5353
+eq    "plain servers go to dnsmasq"                     "178.22.122.100 192.168.2.97#5353" "$($G bypassdns | sed -n 1p)"
+eq    "one private server is enough for private answers" "1" "$($G bypassdns | sed -n 2p)"
+eq    "then the domains"                                "example.ir shared.com" "$(echo $($G bypassdns | sed 1,2d))"
+X=$(flat)
+has   "xray knows both, for the exempted domains only"  '"tag":"dns-bypass1","domains":\["domain:example.ir","domain:shared.com"\],"skipFallback":true' "$X"
+has   "both are asked directly"                         '"inboundTag":\["dns-bypass","dns-bypass1"\],"outboundTag":"direct"' "$X"
+$U set xguard.main.router_mode=vpn; $U commit xguard
+RN=$($G nft)
+has   "router rules skip the first server"              'ip daddr 178.22.122.100 udp dport 53 return' "$RN"
+has   "router rules skip the second one, on its port"   'ip daddr 192.168.2.97 tcp dport 5353 return' "$RN"
+setl dns_bypass https://doh.example.ir/dns-query 178.22.122.100
+eq    "an encrypted entry: dnsmasq leaves the list to xray" "" "$($G bypassdns | sed -n 1p)"
+hasnt "and the router rules need no exception"          'ip daddr 178.22.122.100 udp' "$($G nft)"
+$U set xguard.main.router_mode=direct; $U commit xguard
+X=$(flat)
+has   "the DoH server's own name uses the bootstrap DNS" '"tag":"dns-boot0","address":"1.1.1.1","domains":\["full:doh.example.ir"\]' "$X"
+has   "and goes out directly, resolved by xray itself"  '"inboundTag":\["dns-bypass","dns-bypass1"\],"outboundTag":"direct-dns"' "$X"
+has   "that outbound exists"                            '"tag":"direct-dns","protocol":"freedom"' "$X"
+$U delete xguard.main.dns_bypass; $U commit xguard
+hasnt "no extra outbound without a named server"        'direct-dns' "$(flat)"
+
+echo "== outbound form by xray version (26.12.22 dropped vnext/servers, before 25.10 there is nothing else)"
+ver() { echo "Xray $1 (Xray, Penetrates Everything.) abc (go1.27 linux/arm64)" > $SIM/run/xray.version; }
+JV='{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.9","port":443,"users":[{"id":"u-1","encryption":"none"}]}]}}'
+JS='{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.9","port":1080,"users":[{"user":"a","pass":"b"}]}]}}'
+J2='{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.9","port":1},{"address":"203.0.113.10","port":2}]}}'
+$U set xguard.jv=node; $U set xguard.jv.type=json; $U set xguard.jv.json="$JV"
+$U set xguard.js=node; $U set xguard.js.type=json; $U set xguard.js.json="$JS"
+$U set xguard.j2=node; $U set xguard.j2.type=json; $U set xguard.j2.json="$J2"
+$U set xguard.s1=node; $U set xguard.s1.type=ssh; $U set xguard.s1.host=203.0.113.20; $U commit xguard
+for v in 1.8.24 25.1.30 25.9.11 26.11.9; do
+	ver $v
+	has "$v: link node, classic form"              '"vnext":\[{"address":"203.0.113.7","port":443,"users":' "$(flat)"
+	has "$v: SSH node, classic form"               '"servers":\[{"address":"127.0.0.1","port":10809}\]' "$(flat s1)"
+done
+for v in 26.12.22 27.1.1; do
+	ver $v
+	hasnt "$v: no vnext anywhere"                  'vnext' "$(flat)$(flat jv)"
+	has "$v: link node, flat form"                 '"settings":{"address":"203.0.113.7","port":443,' "$(flat)"
+	has "$v: SSH node, flat form"                  '"settings":{"address":"127.0.0.1","port":10809}' "$(flat s1)"
+	has "$v: a JSON node with vnext is converted"  '"settings":{"address":"203.0.113.9","port":443,"id":"u-1","encryption":"none"}' "$(flat jv)"
+	has "$v: a JSON node with servers and a user"  '"settings":{"address":"203.0.113.9","port":1080,"user":"a","pass":"b"}' "$(flat js)"
+	has "$v: several servers cannot be converted"  '"servers":\[{"address":"203.0.113.9"' "$(flat j2)"
+done
+rm -f $SIM/run/xray.version
+has   "unknown version: flat (the current xray)"      '"settings":{"address":"127.0.0.1","port":10809}' "$(flat s1)"
+for n in jv js j2 s1; do $U delete xguard.$n; done; $U commit xguard
+
 echo "== GitHub release helpers (ghlib.sh): asset address from the release JSON"
 cat > $SIM/rel.json <<'EOF'
 {

@@ -14,8 +14,8 @@ config main 'main'
 	# preferred node (section name). Failover walks the other enabled nodes in order.
 	option node ''
 	option log_level 'warning'
-	# remote DNS used (through the tunnel) by dnsmasq. tcp:// is required for SSH nodes.
-	option dns_remote 'tcp://1.1.1.1'
+	# DNS servers used through the tunnel, tried in order:  1.1.1.1  tcp://1.1.1.1  https://1.1.1.1/dns-query (DoH)
+	list dns_remote 'tcp://1.1.1.1'
 	option dns_port '15353'
 	option redir_port '12345'
 	option tproxy_port '12346'
@@ -40,8 +40,9 @@ config main 'main'
 	# option xray_path '/usr/bin/xray'
 	# enable xray sniffing; switched on automatically when `config bypass` contains a domain
 	option sniffing '0'
-	# optional resolver used outside the tunnel for the bypass domains only (e.g. 178.22.122.100)
-	option dns_bypass ''
+	# optional resolvers used outside the tunnel for the bypass domains only. Plain IPs work even while xray is down;
+	# with a tcp:// or https:// entry the whole list is asked through xray
+	# list dns_bypass '178.22.122.100'
 	# plain DNS used directly (not via the tunnel) only to resolve the host names of `source` entries
 	# while xray is not running yet
 	option bootstrap_dns '1.1.1.1 8.8.8.8'

@@ -1,5 +1,25 @@
 # Changelog / تاریخچهٔ تغییرات
 
+## 3.1.0 — works with xray 26.12.22, several DNS servers, DNS over HTTPS / سازگار با xray 26.12.22، چند سرور DNS و DNS over HTTPS
+
+**EN**
+- **Fix (important):** xray-core **26.12.22** removed the old `vnext` / `servers` way of writing a node, which xguard used for every node type: xray refused the configuration and the VPN did not come up. The `github` source always takes the latest xray, so a router that keeps xray in RAM got it at the next reboot. xguard now writes the form the installed xray understands (the new one from 26.12, the old one before). JSON nodes written with `vnext` / `servers` are converted (one server with one user). If you pinned `github:v26.11.9` as a workaround, you can go back to `github`.
+- Note: xray 26.12.22 itself refuses a VLESS node without TLS/REALITY or encryption on a public IP address.
+- **Fix:** on OpenWrt **22.03** the web UI reported success but saved nothing. A save that cannot be written is now reported as an error.
+- `dns_remote` (through the tunnel) and `dns_bypass` (direct, for the exempted domains) take **several servers**, one per line in the web UI. Types: plain IP (`1.1.1.1`, `1.1.1.1:5353`), `tcp://` and **DNS over HTTPS** (`https://1.1.1.1/dns-query`). No new packages. Existing single-value configs keep working.
+- With an SSH node (no UDP) a plain IP in `dns_remote` is asked over TCP.
+- A `tcp://` or `https://` entry in `dns_bypass` is asked by xray, so the exempted domains then need xray to be running (the web UI says so). Plain IPs still work while xray is down.
+- **Fix:** an `https://` address in `dns_bypass` was accepted and written into dnsmasq's configuration, where it is invalid: dnsmasq did not start and the whole network lost DNS. Entries are now checked when saving, and only plain servers are given to dnsmasq.
+
+**FA**
+- **رفع اشکال (مهم):** ‏xray-core نسخهٔ **26.12.22** قالب قدیمی نوشتن نود (`vnext` / `servers`) را حذف کرد و xguard همهٔ نودها را با همان می‌نوشت: xray تنظیمات را رد می‌کرد و VPN بالا نمی‌آمد. منبع `github` همیشه آخرین xray را می‌گیرد، پس روتری که xray را در RAM نگه می‌دارد با ریبوت بعدی به آن می‌رسید. حالا xguard قالبی را می‌نویسد که xray نصب‌شده می‌فهمد (از 26.12 قالب جدید، قبل از آن قالب قدیمی). نودهای JSON با `vnext` / `servers` هم تبدیل می‌شوند (یک سرور با یک کاربر). اگر موقتاً `github:v26.11.9` گذاشته‌اید، می‌توانید به `github` برگردید.
+- توجه: خود xray 26.12.22 نود VLESS بدون TLS/REALITY یا رمزنگاری را روی IP عمومی نمی‌پذیرد.
+- **رفع اشکال:** روی OpenWrt **22.03** صفحهٔ وب پیام موفقیت می‌داد ولی چیزی ذخیره نمی‌شد. حالا اگر نوشتن ممکن نباشد خطا نشان داده می‌شود.
+- `dns_remote` (از داخل تونل) و `dns_bypass` (مستقیم، برای دامنه‌های مستثنا) **چند سرور** می‌پذیرند؛ در صفحهٔ وب هر خط یکی. انواع: IP معمولی (`1.1.1.1`، `1.1.1.1:5353`)، `tcp://` و **DNS over HTTPS** (`https://1.1.1.1/dns-query`). بستهٔ جدیدی لازم نیست. تنظیمات تک‌مقداری قبلی همچنان کار می‌کند.
+- با نود SSH (که UDP ندارد) IP معمولی در `dns_remote` با TCP پرسیده می‌شود.
+- ورودی `tcp://` یا `https://` در `dns_bypass` را xray می‌پرسد، پس دامنه‌های مستثنا در این حالت به روشن بودن xray نیاز دارند (صفحهٔ وب هشدار می‌دهد). IP معمولی مثل قبل با xray خاموش هم کار می‌کند.
+- **رفع اشکال:** آدرس `https://` در `dns_bypass` پذیرفته و در تنظیمات dnsmasq نوشته می‌شد که آنجا نامعتبر است: dnsmasq بالا نمی‌آمد و DNS کل شبکه قطع می‌شد. حالا ورودی‌ها هنگام ذخیره بررسی می‌شوند و فقط سرورهای معمولی به dnsmasq داده می‌شوند.
+
 ## 3.0.6 — internal names from your own DNS server / نام‌های داخلی از DNS خودتان
 
 **EN**

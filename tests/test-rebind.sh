@@ -34,6 +34,7 @@ conf() { # conf <enabled> <dns_bypass> <entry>...
 	} > $SIM/conf/xguard
 }
 apply() { sh $SIM/lib/xguardd guard >/dev/null 2>&1; }
+srv() { echo $(uci -q get dhcp.@dnsmasq[0].server); }
 list() { echo $(uci -q get dhcp.@dnsmasq[0].rebind_domain | tr ' ' '\n' | sort); }
 
 conf 1 192.168.2.97 '*.corp.internal' 'full:one.host.internal' 'mine.example' 'blocked.internal' '10.0.0.0/8'
@@ -62,6 +63,13 @@ for ip in 172.32.0.1 100.128.0.1 11.0.0.1; do
 	conf 1 $ip 'corp.internal'; apply
 	check "$ip counts as public" "mine.example" "$(list)"
 done
+
+conf 1 '178.22.122.100 192.168.2.97:5353' 'corp.internal'; apply
+check "two plain servers: dnsmasq asks both" "127.0.0.1#15353 /corp.internal/178.22.122.100 /corp.internal/192.168.2.97#5353 /blocked.internal/" "$(srv)"
+check "one of them is private: private answers are accepted" "corp.internal mine.example" "$(list)"
+conf 1 'https://192.168.2.97/dns-query 178.22.122.100' 'corp.internal'; apply
+check "a DoH server is never handed to dnsmasq" "127.0.0.1#15353 /blocked.internal/" "$(srv)"
+check "private DoH server: private answers are accepted" "corp.internal mine.example" "$(list)"
 
 conf 1 192.168.2.97 'corp.internal'; apply
 conf 0 192.168.2.97 'corp.internal'; apply

@@ -113,6 +113,7 @@ usage-clear)
 test-config)
 	# check the generated xray config of a node with xray itself
 	[ -x "$XB" ] || { echo "no xray at $XB"; exit 1; }
+	"$XB" version 2>/dev/null | head -n1 > $RUN/xray.version	# the generator writes for this version
 	gen xray "$2" > $RUN/config.test.json && "$XB" run -test -c $RUN/config.test.json
 	;;
 *)

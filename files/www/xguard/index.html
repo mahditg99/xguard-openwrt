@@ -786,6 +786,15 @@ function vSettings(m) {
   const M = cfg.main;
   const auto = L('خودکار: ', 'auto: ');
   const fld = (label, key, extra) => h('div', { class: 'fl' }, h('label', { class: 'f' }, label), h('input', Object.assign({ class: 'ltr', style: 'width:100%', value: M[key] || '', onchange: e => { M[key] = e.target.value; } }, extra || {})));
+  // DNS servers: one per line; dnsmasq only speaks plain DNS, so any other type in the direct list needs xray running
+  const dnsWords = s => s.split(/[\s,]+/).filter(Boolean);
+  const dnsWarn = h('p', { class: 'hint t-warn' }, L(
+    'در لیست DNS مستقیم یک سرور tcp:// یا https:// هست، پس همهٔ آن لیست از راه xray پرسیده می‌شود: وقتی xray خاموش است، دامنه‌های مستثنا هم باز نمی‌شوند. اگر فقط IP معمولی بنویسید این وابستگی نیست.',
+    'The direct DNS list has a tcp:// or https:// server, so the whole list is asked through xray: while xray is down the exempted domains do not open either. With plain IPs only there is no such dependency.'));
+  const showDnsWarn = () => { dnsWarn.style.display = (M.dns_bypass || []).some(x => /^(tcp|https):/.test(x)) ? '' : 'none'; };
+  const dnsFld = (label, key, ph) => h('div', { class: 'fl' }, h('label', { class: 'f' }, label),
+    h('textarea', { class: 'ltr', style: 'width:100%;min-height:4.5rem', placeholder: ph, onchange: e => { M[key] = dnsWords(e.target.value); showDnsWarn(); } }, (M[key] || []).join('\n')));
+  showDnsWarn();
   m.append(updateCard());
   m.append(storageCard());
   m.append(h('div', { class: 'card' }, h('h2', { class: 'ct' }, L('دانلود xray، DNS و تست سلامت', 'xray download, DNS and health check')),
@@ -795,7 +804,14 @@ function vSettings(m) {
       ['github = آخرین نسخهٔ رسمی Xray-core مستقیماً از GitHub (یا github:v26.1.1 برای یک نسخهٔ مشخص). feed = بستهٔ xray-core از مخزن بسته‌های همین روتر (وقتی GitHub بسته است؛ فقط فایل xray برداشته می‌شود و ممکن است نسخه‌اش قدیمی‌تر باشد). ', h('bdi', { class: 'mono' }, '{arch}'), ' در آدرس با معماری این روتر (', h('bdi', { class: 'mono' }, st.xray_arch || '?'), ') جایگزین می‌شود تا یک mirror برای همهٔ مدل‌ها کافی باشد؛ کنار فایل .gz باید فایل .sha256 باشد. اگر xray در RAM باشد بعد از هر ریبوت دوباره (تا بی‌نهایت تلاش) دریافت می‌شود.'],
       ['github = the latest official Xray-core straight from GitHub (or github:v26.1.1 for a given version). feed = the xray-core package from this router’s own package feed (when GitHub is blocked; only the xray file is taken, and it may be older). ', h('bdi', { class: 'mono' }, '{arch}'), ' in a URL is replaced with this router’s architecture (', h('bdi', { class: 'mono' }, st.xray_arch || '?'), ') so one mirror serves every model; a .sha256 file must sit next to the .gz. With xray in RAM it is fetched again after every reboot (retrying forever).'])),
     h('div', { class: 'grid' },
-      fld(L('DNS راه دور (از داخل تونل)', 'Remote DNS (through the tunnel)'), 'dns_remote'), fld(L('DNS مستقیم برای دامنه‌های مستثنا (مثلاً IP، اختیاری)', 'Direct DNS for exempted domains (an IP, optional)'), 'dns_bypass'), fld(L('آدرس تست سلامت', 'Health-check URL'), 'probe_url'),
+      dnsFld(L('DNS راه دور (از داخل تونل)', 'Remote DNS (through the tunnel)'), 'dns_remote', 'https://1.1.1.1/dns-query\ntcp://8.8.8.8'),
+      dnsFld(L('DNS مستقیم برای دامنه‌های مستثنا (اختیاری)', 'Direct DNS for exempted domains (optional)'), 'dns_bypass', '178.22.122.100\n185.51.200.2')),
+    h('p', { class: 'hint' }, L(
+      'هر خط یک سرور؛ به ترتیب امتحان می‌شوند (DNS مستقیمِ معمولی را dnsmasq می‌پرسد و خودش سرور پاسخ‌گو را انتخاب می‌کند). انواع مجاز: IP معمولی مثل 1.1.1.1 یا 1.1.1.1:5353، ‏tcp://1.1.1.1 و DNS over HTTPS مثل https://1.1.1.1/dns-query. چیزی نصب نمی‌شود؛ این‌ها را خود xray می‌فهمد. با نود SSH، ‏IP معمولی خودکار با TCP پرسیده می‌شود.',
+      'One server per line, tried in order (plain direct servers are asked by dnsmasq, which picks the one that answers). Allowed: a plain IP such as 1.1.1.1 or 1.1.1.1:5353, tcp://1.1.1.1, and DNS over HTTPS such as https://1.1.1.1/dns-query. Nothing has to be installed: xray speaks all of them. With an SSH node a plain IP is asked over TCP automatically.')),
+    dnsWarn,
+    h('div', { class: 'grid' },
+      fld(L('آدرس تست سلامت', 'Health-check URL'), 'probe_url'),
       fld(L('فاصلهٔ تست (ثانیه)', 'Check interval (seconds)'), 'probe_interval'), fld(L('تست ناموفق تا تعویض نود', 'Failed checks before switching node'), 'fail_threshold'),
       fld(L('سقف حافظهٔ Go (MiB)', 'Go memory limit (MiB)'), 'mem_limit', { placeholder: auto + st.mem_limit }), fld(L('سقف RSS قبل از ری‌استارت (MiB)', 'RSS limit before restart (MiB)'), 'rss_kill', { placeholder: auto + st.rss_kill }),
       fld(L('سطح لاگ xray', 'xray log level'), 'log_level')),

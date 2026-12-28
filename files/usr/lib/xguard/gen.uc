@@ -9,6 +9,7 @@
 //   gen.uc get <key> [def]    print a main option
 //   gen.uc ifaces             print vpn interface names (for sysctl/ipv6 handling)
 //   gen.uc sources            print xray download sources, one per line
+//   gen.uc bypassdns          the exempted domains' direct DNS for dnsmasq, see below
 //   gen.uc blockdns           print the blacklisted domains dnsmasq must refuse
 //   gen.uc nftsets            dnsmasq nftset groups: "G <set,set..> <domain> <domain>.." lines, then "S <set> <signature>"
 //   gen.uc wanifs             print the interfaces facing the internet (configured or detected), one per line
@@ -17,7 +18,7 @@
 //   gen.uc xraybin [storage]  print where the xray binary lives (storage: ram|flash|system, default: configured)
 //   gen.uc storage            print the configured xray storage
 
-import { load_config, ordered_nodes, node_by_id, gen_xray, gen_nft, gen_lockdown, parse_vars, bypass_split, local_dns, quota_targets,
+import { load_config, ordered_nodes, node_by_id, gen_xray, gen_nft, gen_lockdown, parse_vars, bypass_split, bypass_dns, quota_targets,
 	nftset_groups, wan_ifaces, mem_limits, xray_arch, xray_bin, xray_storage } from './core.uc';
 import { seeds, write_map } from './acctlib.uc';
 import { stdin } from 'fs';
@@ -75,6 +76,8 @@ case 'get': {
 	let v = cfg.main[ARGV[1]];
 	if (type(v) == 'bool')
 		v = v ? '1' : '0';
+	if (type(v) == 'array')
+		v = join(' ', v);
 	out((v == null || v === '' ? (ARGV[2] || '') : v) + '\n');
 	break;
 }
@@ -84,10 +87,13 @@ case 'ifaces':
 			out(i.name + '\n');
 	break;
 case 'bypassdns': {
-	// line 1: resolver used outside the tunnel; then one domain per line (domain:/full: entries; keyword: cannot be a dnsmasq rule)
+	// line 1: plain resolvers dnsmasq asks directly (ip or ip#port, space separated; empty = xray asks, see bypass_dns)
+	// line 2: 1 = one of the user's own servers has a private address (its answers may be private too), else 0
+	// then one domain per line (domain:/full: entries; keyword: cannot be a dnsmasq rule)
 	let bp = bypass_split(cfg.bypass);
-	let dns = trim(cfg.main.dns_bypass || '');
-	out((dns != '' ? dns : local_dns(cfg.main)) + '\n');
+	let b = bypass_dns(cfg.main);
+	out(join(' ', map(b.plain ? b.list : [], (d) => d.host + (d.port != 53 ? '#' + d.port : ''))) + '\n');
+	out((b.internal ? 1 : 0) + '\n');
 	for (let d in bp.domains) {
 		let m = match(d, /^(domain|full):(.+)$/);
 		if (m)

@@ -425,11 +425,40 @@ function node_chain(node, main) {
 	return chain;
 }
 
-// xguard keeps outbounds in xray's flat form (settings.address/port/id ...: what the link parser and the web UI edit),
-// which only xray >= 25.3 understands. The generated config uses the classic vnext/servers form instead: every xray
-// version reads it, including older binaries from OpenWrt feeds (22.03: 1.8.x, 23.05: 24.12) or an installed
-// xray-core package (xray_storage system).
-function compat_outbound(o) {
+// xray has two ways to write an outbound's server, and no single one suits every version:
+//   flat     settings.address/port/id ...    the only one since 26.12.22; what the link parser and the web UI edit
+//   classic  settings.vnext / settings.servers   the only one before 25.10 (binaries from OpenWrt feeds, 22.03: 1.8.x)
+// The version comes from $RUN/xray.version, which xguardd writes from the binary itself before it generates the config.
+// Unknown = flat (the current xray). 25.10 - 26.11 read both; they keep getting the classic form they always got.
+function xray_flat() {
+	let v = match(readfile((getenv('XGUARD_RUN') || RUN) + '/xray.version') || '', /^Xray ([0-9]+)\.([0-9]+)/);
+	return !v || int(v[1]) * 100 + int(v[2]) >= 2612;
+}
+
+// classic -> flat, for JSON nodes written the old way. One server with one user is all the flat form can say; anything
+// else is left alone (xray then names the problem itself).
+function flat_outbound(o) {
+	let st = o.settings;
+	if (type(st) != 'object')
+		return o;
+	let key = (st.vnext != null) ? 'vnext' : 'servers';
+	let list = st[key];
+	if (type(list) != 'array' || length(list) != 1 || type(list[0]) != 'object')
+		return o;
+	let users = list[0].users;
+	if (users != null && (type(users) != 'array' || length(users) > 1))
+		return o;
+	let r = {};
+	for (let src in [ st, list[0], users ? users[0] : null ])
+		for (let k in keys(src || {}))
+			if (!(k in [ key, 'users' ]))
+				r[k] = src[k];
+	o.settings = r;
+	return o;
+}
+
+// flat -> classic, for older xray versions
+function classic_outbound(o) {
 	let st = o.settings;
 	if (type(st) != 'object' || st.address == null || st.vnext != null || st.servers != null)
 		return o;
@@ -485,6 +514,102 @@ function local_dns(m) {
 	return '';
 }
 
+// One DNS server entry of dns_remote / dns_bypass:
+//   1.1.1.1  1.1.1.1:5353  udp://1.1.1.1     plain DNS (an address only: there is nothing to look a name up with)
+//   tcp://host[:port]                        DNS over TCP
+//   https://host[:port][/path]               DNS over HTTPS (default path /dns-query)
+// -> { proto: 'udp'|'tcp'|'https', host, port, path, named } (named = host is a name) or null when it is not valid.
+// xray's "+local" forms are refused on purpose: they bypass the routing and would leak dns_remote outside the tunnel.
+function parse_dns(entry) {
+	let e = trim('' + entry);
+	let proto, host, port, path = '';
+	let m = match(e, /^(udp:\/\/)?([0-9.]+)([:#]([0-9]{1,5}))?$/);
+	if (m) {
+		proto = 'udp'; host = m[2]; port = m[4];
+	}
+	else if ((m = match(e, /^tcp:\/\/([A-Za-z0-9._-]+)(:([0-9]{1,5}))?$/)) != null) {
+		proto = 'tcp'; host = m[1]; port = m[3];
+	}
+	else if ((m = match(e, /^https:\/\/([A-Za-z0-9._-]+)(:([0-9]{1,5}))?(\/[A-Za-z0-9._~\/%-]*)?$/)) != null) {
+		proto = 'https'; host = m[1]; port = m[3]; path = m[4] || '/dns-query';
+	}
+	else
+		return null;
+	port = (port == null || port === '') ? (proto == 'https' ? 443 : 53) : int(port);
+	if (port < 1 || port > 65535)
+		return null;
+	let named = !match(host, /^[0-9.]+$/);
+	if (named ? !match(host, RE_HOST) : (index(host, '/') >= 0 || classify_bypass(host)?.kind != 'ip'))
+		return null;
+	return { proto: proto, host: host, port: port, path: path, named: named };
+}
+
+// main.dns_remote / main.dns_bypass: a uci list, or one option with entries separated by spaces or commas
+function dns_words(v) {
+	let r = [];
+	for (let x in arr(v))
+		for (let w in split(trim('' + x), /[ \t\r\n,]+/))
+			if (w != '')
+				push(r, w);
+	return r;
+}
+
+function dns_list(m, key) {
+	let r = [];
+	for (let w in dns_words(m[key])) {
+		let d = parse_dns(w);
+		if (d)
+			push(r, d);
+		else
+			warn(sprintf('xguard: ignoring invalid %s entry "%s"\n', key, w));
+	}
+	return r;
+}
+
+function is_private_ip(ip) {
+	let o = map(split(ip, '.'), (x) => int(x));
+	return o[0] == 10 || (o[0] == 192 && o[1] == 168) || (o[0] == 172 && o[1] >= 16 && o[1] <= 31)
+		|| (o[0] == 169 && o[1] == 254) || (o[0] == 100 && o[1] >= 64 && o[1] <= 127);
+}
+
+// The direct DNS servers of the exempted domains (dns_bypass, else the WAN's own resolver).
+//   list      parsed entries, in order
+//   plain     true = plain DNS only: dnsmasq asks these servers itself, which works even while xray is down.
+//             dnsmasq speaks nothing else, so with a tcp:// or https:// entry the whole list is left to xray
+//             (asked in order, sent out directly); the exempted names then need xray to be running
+//   internal  one of the configured servers has a private address (may answer with private addresses)
+function bypass_dns(m) {
+	let list = dns_list(m, 'dns_bypass');
+	let internal = length(filter(list, (d) => !d.named && is_private_ip(d.host))) > 0;
+	if (!length(list)) {
+		let d = parse_dns(local_dns(m));
+		if (d)
+			push(list, d);
+	}
+	return { list: list, plain: length(filter(list, (d) => d.proto != 'udp')) == 0, internal: internal };
+}
+
+// xray's server object. Plain addresses use address + port (every xray version reads that; udp:// is recent).
+function xray_dns(d, extra) {
+	let o = {};
+	if (d.proto == 'udp') {
+		o.address = d.host;
+		if (d.port != 53)
+			o.port = d.port;
+	}
+	else
+		o.address = d.proto + '://' + d.host + (d.port != (d.proto == 'https' ? 443 : 53) ? ':' + d.port : '') + d.path;
+	for (let k in keys(extra || {}))
+		o[k] = extra[k];
+	return o;
+}
+
+// xray asks the servers of a list one after the other and waits 4 s for each: too long when a client gives up after
+// about 5 s. All but the last one get 2 s.
+function dns_wait(i, n) {
+	return (i < n - 1) ? { timeoutMs: 2000 } : {};
+}
+
 function gen_xray(cfg, node) {
 	let m = cfg.main;
 	let bp = bypass_split(cfg.bypass);
@@ -498,7 +623,6 @@ function gen_xray(cfg, node) {
 	let sniff = (mget(m, 'sniffing', '0') == '1') || length(bp.domains) > 0 || length(blk.domains) > 0 || length(ubs) > 0;
 	let sn = (protos) => sniff ? { enabled: true, destOverride: protos, routeOnly: true } : { enabled: false };
 	let is_ssh = (mget(node, 'type', 'link') == 'ssh');
-	let dns_bypass = trim(mget(m, 'dns_bypass', ''));
 
 	let chain = node_chain(node, m);
 
@@ -523,6 +647,13 @@ function gen_xray(cfg, node) {
 			push(boot_hosts, 'full:' + lc(a));
 		ensure(ensure(o, 'streamSettings'), 'sockopt').domainStrategy = 'UseIPv4';
 	}
+
+	// a direct DNS server given by name (https://dns.example/...) needs the same: the router's resolver would send the
+	// lookup of that name into the tunnel, or, when the name itself is exempted, back to this very server
+	let bdns = length(bp.domains) ? bypass_dns(m) : { list: [] };
+	let bdns_named = filter(bdns.list, (d) => d.named);
+	for (let d in bdns_named)
+		push(boot_hosts, 'full:' + lc(d.host));
 
 	let rules = [
 		{ type: 'field', inboundTag: [ 'dns-in' ], outboundTag: 'dns-out' }
@@ -550,21 +681,34 @@ function gen_xray(cfg, node) {
 		// bypassed domains must also be resolved outside the tunnel (geo-DNS), if the user gave a resolver for it
 		// default: the router's own upstream (ISP) resolver, else the bootstrap DNS, so these domains keep
 		// resolving - and working - even while the tunnel is down
-		if (dns_bypass == '')
-			dns_bypass = local_dns(m);
-		if (dns_bypass != '') {
-			push(dns_servers, { tag: 'dns-bypass', address: dns_bypass, domains: bp.domains, skipFallback: true });
-			push(rules, { type: 'field', inboundTag: [ 'dns-bypass' ], outboundTag: 'direct' });
+		let tags = [];
+		let n = length(bdns.list);
+		for (let i = 0; i < n; i++) {
+			let tag = 'dns-bypass' + (i ? i : '');
+			push(tags, tag);
+			push(dns_servers, xray_dns(bdns.list[i], { tag: tag, domains: bp.domains, skipFallback: true, ...dns_wait(i, n) }));
 		}
+		if (n)
+			push(rules, { type: 'field', inboundTag: tags, outboundTag: length(bdns_named) ? 'direct-dns' : 'direct' });
 		push(rules, { type: 'field', domain: bp.domains, outboundTag: 'direct' });
 	}
-	push(dns_servers, mget(m, 'dns_remote', 'tcp://1.1.1.1'));
+	// through the tunnel; nothing valid configured = the default, never a resolver outside the tunnel
+	let rdns = dns_list(m, 'dns_remote');
+	if (!length(rdns))
+		push(rdns, parse_dns('tcp://1.1.1.1'));
+	for (let i = 0; i < length(rdns); i++) {
+		// an SSH tunnel carries no UDP: ask the same server over TCP
+		if (is_ssh && rdns[i].proto == 'udp')
+			rdns[i].proto = 'tcp';
+		push(dns_servers, xray_dns(rdns[i], dns_wait(i, length(rdns))));
+	}
 	// drop QUIC so browsers fall back to TCP quickly (always for nodes without UDP, i.e. ssh)
 	if (is_ssh || mget(m, 'block_quic', '1') == '1')
 		push(rules, { type: 'field', network: 'udp', port: '443', outboundTag: 'block' });
 
+	let flat = xray_flat();
 	for (let o in chain)
-		compat_outbound(o);
+		flat ? flat_outbound(o) : classic_outbound(o);
 	// Every socket xray itself opens carries SO_MARK 0xff, so that the rules for the router's own traffic
 	// (main.router_mode vpn, see gen_nft) never send xray's connections back into xray.
 	for (let o in chain)
@@ -608,6 +752,7 @@ function gen_xray(cfg, node) {
 		outbounds: [
 			...chain,
 			{ tag: 'direct', protocol: 'freedom', streamSettings: { sockopt: { mark: 255 } } },
+			...(length(bdns_named) ? [ { tag: 'direct-dns', protocol: 'freedom', streamSettings: { sockopt: { mark: 255, domainStrategy: 'UseIPv4' } } } ] : []),
 			{ tag: 'block', protocol: 'blackhole' },
 			{ tag: 'dns-out', protocol: 'dns' }
 		],
@@ -978,21 +1123,19 @@ function gen_nft(cfg, seeds) {
 			else
 				warn(sprintf('xguard: router_mode vpn: ssh node "%s" has a host name; the SSH connection itself would go through xray. Use its IP address.\n', nd.host || '?'));
 		}
-		// The direct DNS server of the exempted domains (dns_bypass, else the WAN's own): dnsmasq asks it for those names
-		// (server=/domain/<ip>), and that must really go out directly. Through the tunnel it would not work at all with
+		// The direct DNS servers of the exempted domains (dns_bypass, else the WAN's own): dnsmasq asks them for those names
+		// (server=/domain/<ip>), and that must really go out directly (servers xray asks need no rule: its sockets are marked). Through the tunnel it would not work at all with
 		// an SSH node (no UDP) and would resolve to the VPN exit's view of the name with any other node.
-		let dns_ips = [];
+		let dns_skip = '';
 		if (length(bypass_split(cfg.bypass).domains)) {
-			let d = trim(mget(m, 'dns_bypass', ''));
-			if (d == '')
-				d = local_dns(m);
-			let r = match(d, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/);
-			if (r)
-				push(dns_ips, r[0]);
+			let b = bypass_dns(m);
+			for (let d in (b.plain ? b.list : []))
+				for (let p in [ 'udp', 'tcp' ])
+					dns_skip += sprintf('\t\tip daddr %s %s dport %d return\n', d.host, p, d.port);
 		}
 		rskip = '\t\tmeta mark & 0x000000ff == 0x000000ff return\n\t\toifname "lo" return\n\t\tfib daddr type local return\n'
 			+ '\t\tip daddr @bypass4 return\n\t\tip daddr @bypass_dyn return\n'
-			+ (length(dns_ips) ? '\t\tip daddr ' + dns_ips[0] + ' udp dport 53 return\n\t\tip daddr ' + dns_ips[0] + ' tcp dport 53 return\n' : '')
+			+ dns_skip
 			+ (length(ssh_ips) ? '\t\tip daddr { ' + join(', ', ssh_ips) + ' } return\n' : '');
 		o += '\tchain router_tcp {\n\t\ttype nat hook output priority -100; policy accept;\n' + rskip
 			+ sprintf('\t\tmeta l4proto tcp redirect to :%d\n\t}\n', rp);
@@ -1089,4 +1232,4 @@ function parse_vars(txt) {
 	return r;
 }
 
-export { aslice, xg_cursor, mem_total_kb, mem_limits, xray_arch, xray_storage, xray_bin, wan_ifaces, ublock_targets, nftset_groups, local_dns, classify_bypass, bypass_split, load_config, ordered_nodes, node_by_id, node_chain, gen_xray, gen_nft, gen_lockdown, parse_vars, quota_targets, num, known_clients, in_net, ip_num };
+export { aslice, xg_cursor, mem_total_kb, mem_limits, xray_arch, xray_storage, xray_bin, wan_ifaces, ublock_targets, nftset_groups, local_dns, parse_dns, dns_words, bypass_dns, classify_bypass, bypass_split, load_config, ordered_nodes, node_by_id, node_chain, gen_xray, gen_nft, gen_lockdown, parse_vars, quota_targets, num, known_clients, in_net, ip_num };
